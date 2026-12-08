@@ -75,10 +75,10 @@ class LoadModel(io.ComfyNode):
         return schema("LoadModel", "加载模型 / Load Model", [
             combo("model", weights.MODELS),
             combo("directory", roots(), tooltip="ComfyUI/models/Vidu-S3 或 extra_model_paths.yaml 中的 vidu_s3"),
-            combo("placement", ["auto", "stream", "resident"], tooltip="auto 自动分层，stream 逐层卸载，resident 全量驻留"),
+            combo("placement", ["auto", "stream", "resident", "compat"], tooltip="auto 优先常驻视频分支，stream 逐层卸载，resident 全量驻留，compat 兼容旧版调度 / Auto prioritizes video weights. Compat uses legacy placement."),
             combo("attention", ["auto", "sdpa", "official"], advanced=True),
             combo("text_device", ["auto", "cpu", "cuda"], advanced=True),
-            combo("precision", ["quantized", "bf16"], advanced=True),
+            combo("precision", ["quantized", "bf16", "int6", "int4"], advanced=True, tooltip="quantized 使用原生 Mini INT8 或 Pro W4A8。int6 / int4 仅支持单卡 Mini，在内存中压缩中间层 MLP，可能影响画质。 / Experimental mixed precision for single-GPU Mini only. Uses the standard INT8 download."),
             combo("devices", ["single", "nccl-4"], advanced=True),
             io.Int.Input("gpu", default=0, min=0, max=63, advanced=True)
         ], [Model.Output(display_name="model")],
@@ -96,6 +96,9 @@ class LoadModel(io.ComfyNode):
         paths=roots()
         if directory not in paths or model not in weights.MODELS:
             raise ValueError("请选择已注册的模型目录或刷新节点列表")
+        weights.export_precision(model, precision)
+        if precision in ("int6", "int4") and devices != "single":
+            raise ValueError("实验混合精度仅支持单卡 Mini / Choose single GPU for mixed precision")
         return io.NodeOutput(ModelSelection(model, paths[directory], placement, attention,
                                             text_device, precision, devices=="nccl-4", gpu))
 
@@ -217,10 +220,14 @@ def execute_video(model, temp, prompt, duration, resolution, seed_value, **input
     bar=ProgressBar(1000)
     stages={"preflight":(0,30), "prepare_inputs":(30,180), "text":(40,160), "encode_pixels":(180,260),
             "backbone":(260,670), "refiner_decode_feedback":(670,960), "save":(960,1000)}
+    if model.precision in ("int6", "int4"):
+        stages.update(quantize=(260,350), backbone=(350,670))
     def progress(stage,n,total):
         check()
         if stage in stages:
             a,b=stages[stage]
+            if stage == "backbone" and total == 1 and n == 0:
+                a = 260
             bar.update_absolute(a + int((b-a)*n/max(total,1)))
     dest=Path(folder_paths.get_temp_directory()) / "vidus3" / (uuid4().hex+".mp4")
     job=Request(**vars(model),output=dest,prompt=prompt,duration=duration,resolution=resolution,seed=seed_value,**inputs)
@@ -349,6 +356,11 @@ class Release(io.ComfyNode):
         if not GPU_LOCK.acquire(blocking=False):
             raise RuntimeError("Vidu 正在处理，请先停止当前任务")
         try:
+            # Avoid importing transformers just to clear an unused prompt cache.
+            import sys
+            cache = sys.modules.get(f"{__package__}.vidus3.engine.text_encoder.cache")
+            if cache is not None:
+                cache.offline.clear()
             gc.collect()
             if torch.cuda.is_available():
                 torch.cuda.empty_cache()

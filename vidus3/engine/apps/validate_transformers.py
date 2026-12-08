@@ -132,20 +132,15 @@ def prepare_inputs(args, avatar_reference_timeline: tuple[AvatarReferenceChange,
             raise ValueError("Editing uses one static prompt; multi-segment timelines are supported for Avatar")
         timeline = parse_prompt_timeline(prompt, duration=duration)
     multi = getattr(args, "multi", True)
-    text = T5GemmaTextEncoder(str(args.text_encoder), device=getattr(args, "text_device", "cuda"), dtype="bf16", pipeline_parallel=multi)
-    prompts = [segment.prompt for segment in timeline]
+    from ..text_encoder.cache import encode_prompts
+    encoded = encode_prompts(args.text_encoder, getattr(args, "text_device", "cuda"),
+                             [segment.prompt for segment in timeline], T5GemmaTextEncoder, active.get(), multi=multi)
     captions = []
-    for index, segment in enumerate(timeline):
-        active.get().check()
-        active.get().progress("text", index, len(prompts))
-        hidden, mask = text.encode(segment.prompt, return_attention_mask=True)
+    for segment, (hidden, mask) in zip(timeline, encoded, strict=True):
         tokens = int(mask[0].sum().item())
         captions.append({"start": segment.start, "end": segment.end, "tokens": tokens,
-                         "hidden": hidden[:, :tokens].cpu().clone(),
-                         "mask": mask[:, :tokens].cpu().clone(),
+                         "hidden": hidden[:, :tokens], "mask": mask[:, :tokens],
                          "sha256": hashlib.sha256(segment.prompt.encode("utf-8")).hexdigest()})
-    del hidden, mask
-    text.release()
     audio_inputs = {}
     if args.task == "avatar":
         height, width = resolve_resolution(args.resolution, args.image)

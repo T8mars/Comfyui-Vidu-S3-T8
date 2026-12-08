@@ -83,6 +83,20 @@ function navigate(to){
   if(to==='settings'||to==='models')scan()
   dock();document.querySelector('main').scrollTo(0,0)
 }
+const downloadFormat=()=>['int4','int6'].includes($('precision').value)?'quantized':$('precision').value
+function precisionOptions(){
+  const allowed=$('variant').value==='mini'&&!$('multi').checked
+  const field=$('precision')
+  for(const opt of field.options)if(['int6','int4'].includes(opt.value))opt.disabled=!allowed
+  if(!field.value||(!allowed&&['int6','int4'].includes(field.value)))field.value='quantized'
+  const mixed=field.value==='int4'||field.value==='int6'
+  field.querySelector('[value="quantized"]').textContent=$('variant').value==='mini'?'INT8':'W4A8'
+  $('precisionInfo').textContent=mixed?t('使用现有 INT8 权重，加载时压缩 Mini 中间层。每次加载需额外时间，可能影响面部细节。','Uses existing INT8 weights. Compacting Mini MLPs takes extra time and may affect facial detail.'):
+    $('placement').value==='compat'?t('使用旧版分层策略，关闭 Mini 条件复用。','Uses legacy placement and disables Mini condition reuse.'):
+    $('placement').value==='stream'?t('按需加载权重，适合显存紧张时使用。','Load weights on demand when GPU memory is limited.'):
+    $('placement').value==='resident'?t('全部权重常驻，需要足够显存。','Keeps the full model in VRAM.'):
+    t('根据可用显存分配权重。单卡 Mini 优先保留视频分支。','Adapts to available VRAM. Single-GPU Mini prioritizes video layers.')
+}
 function restore(d){
   pendingUploads.clear()
   const settings={...defaults,...(avatar()?{}:{duration:''}),...d}
@@ -104,7 +118,7 @@ function restore(d){
   })
   all('.avatarOnly').forEach(el=>el.hidden=!avatar());all('.editOnly').forEach(el=>el.hidden=avatar())
   $('timelinePanel').open=Boolean(segments||events.length)
-  renderMedia();timeline();viewer();count();dock();save()
+  precisionOptions();renderMedia();timeline();viewer();count();dock();save()
 }
 function switchTask(next){
   if(next===task)return
@@ -415,10 +429,12 @@ function addEvent(){
 const labels={
   running:t('生成中','Generating'),queued:t('排队中','Queued'),cancelled:t('已取消','Canceled'),stopping:t('正在停止','Stopping'),interrupted:t('意外中断','Interrupted'),done:t('已完成','Done'),failed:t('失败','Failed'),prepare_inputs:t('准备输入','Preparing inputs'),preflight:t('预检','Checking'),text:t('文本编码','Encoding text'),encode_pixels:t('图像编码','Encoding pixels'),backbone:t('主干生成','Backbone'),refiner_decode_feedback:t('精修与解码','Refining and decoding'),save:t('保存视频','Saving video'),paused:t('已暂停','Paused'),download:t('下载中','Downloading'),verify:t('校验中','Verifying'),retry:t('正在重试','Retrying')
 }
+labels.retry_stream=t('显存不足，改用逐层加载重试','Low VRAM. Retrying with layer streaming')
+labels.quantize=t('压缩 Mini 权重','Packing Mini weights')
 labels.copy=t('正在从本地缓存复制','Copying from local cache')
 labels.waiting=t('等待文件可用','Waiting for file')
 const active=j=>['running','stopping','queued'].includes(j.status)
-const findModel=()=>sysPrecision===$('precision').value?sys?.models?.find(x=>x.model===model()):undefined
+const findModel=()=>sysPrecision===downloadFormat()?sys?.models?.find(x=>x.model===model()):undefined
 const mbFree=g=>(g.free/1024).toFixed(1)+' / '+(g.total/1024).toFixed(1)+' GiB'
 const stamp=j=>new Date(j.created*1000).toLocaleString(t('zh-CN','en-US'),{hour12:false})
 function dock(){
@@ -434,7 +450,12 @@ function dock(){
   let title=state.paused?t('队列已暂停','Queue paused'):t('离线工作区','Offline'),msg=m?.ready?t('权重齐全','Files available'):t('模型待准备，可先预检素材','Model files needed. You can check inputs now.'),progress=null
   if(mode==='live'){title=t('实时互动','Live');msg=t('使用本机推理','Local inference')}
   if(d.status==='running'){title=t('准备模型','Getting weights');msg=gib(d.received)+' / '+gib(d.total);progress=d.total?100*d.received/d.total:null}
-  if(j){title=labels[j.stage]||j.stage;msg=j.name+' · '+j.progress+'%'+(j.steps?' · '+j.step+'/'+j.steps:'');progress=j.progress}
+  if(j){
+    title=labels[j.stage]||j.stage
+    const fallback=j.retry_stream&&j.stage!=='retry_stream'?t('逐层重试 · ','Offload retry · '):''
+    msg=fallback+j.name+' · '+j.progress+'%'+(j.steps?' · '+j.step+'/'+j.steps:'')
+    progress=j.progress
+  }
   $('statusTitle').textContent=title;$('statusText').textContent=msg
   $('progress').hidden=progress===null;$('progress').value=progress||0
 }
@@ -486,7 +507,7 @@ function transfer(){
   $('transferDetail').textContent=d.error||d.latest||''
 }
 async function scan(){
-  const precision=page==='models'?$('downloadPrecision').value:$('precision').value
+  const precision=page==='models'?$('downloadPrecision').value:downloadFormat()
   const id=++scanId
   const details=await api('system?precision='+precision)
   if(id!==scanId)return
@@ -720,7 +741,7 @@ document.addEventListener('click',async e=>{
   if(j&&!b){selectJob(j.dataset.job);renderJobs();return}
   if(!b)return
   const d=b.dataset
-  if(d.page||d.open){if(d.page==='models')$('downloadPrecision').value=$('precision').value;navigate(d.page||d.open);if(d.page==='create')scan()}
+  if(d.page||d.open){if(d.page==='models')$('downloadPrecision').value=downloadFormat();navigate(d.page||d.open);if(d.page==='create')scan()}
   if(d.task)switchTask(d.task)
   if(d.mode&&mode!==d.mode)setMode(d.mode)
   if(d.theme)skin(d.theme)
@@ -731,7 +752,7 @@ document.addEventListener('click',async e=>{
   if(d.path){const path=sys?.paths[d.path];if(!path)return;if(window.vidu)await window.vidu.openFolder(path);else toast(path)}
   if(d.license!==undefined){const text=await api('license');dialog(t('许可与声明','Licenses'),'<pre>'+esc(text.content)+'</pre>')}
   if(d.download||d.verify)download(d.download||d.verify,!!d.verify)
-  if(d.choose){const [which,v]=d.choose.split('-');switchTask(which);$('variant').value=v;$('precision').value=$('downloadPrecision').value;save();navigate('create');scan()}
+  if(d.choose){const [which,v]=d.choose.split('-');switchTask(which);$('variant').value=v;if(downloadFormat()!==$('downloadPrecision').value)$('precision').value=$('downloadPrecision').value;precisionOptions();save();navigate('create');scan()}
   if(d.act&&j){
     const id=j.dataset.job
     if(d.act==='restore')return openJob(id)
@@ -768,9 +789,10 @@ document.addEventListener('change',e=>{
     timeline()
   }
   if(opts.includes(el.id)){
+    if(['placement','precision','multi','variant'].includes(el.id))precisionOptions()
     save();dock()
     if(el.id==='duration')timeline()
-    if(['precision','gpu'].includes(el.id))scan()
+    if(['precision','gpu','variant','multi'].includes(el.id))scan()
     if(el.id==='keep_audio')viewer()
   }
 })

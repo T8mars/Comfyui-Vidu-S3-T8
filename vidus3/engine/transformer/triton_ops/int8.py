@@ -38,7 +38,7 @@ def grouped_matmul(
     QUANTIZED, ACT_SCALES, WEIGHT, WEIGHT_SCALES, OUTPUT,
     M: tl.constexpr, N: tl.constexpr, K: tl.constexpr,
     GROUPS: tl.constexpr, GROUP_SIZE: tl.constexpr,
-    BLOCK_M: tl.constexpr, BLOCK_N: tl.constexpr, BLOCK_K: tl.constexpr,
+    BLOCK_M: tl.constexpr, BLOCK_N: tl.constexpr, BLOCK_K: tl.constexpr, BITS: tl.constexpr = 8,
 ):
     rows = tl.program_id(0).to(tl.int64) * BLOCK_M + tl.arange(0, BLOCK_M)
     columns = tl.program_id(1).to(tl.int64) * BLOCK_N + tl.arange(0, BLOCK_N)
@@ -48,8 +48,20 @@ def grouped_matmul(
         k = group * GROUP_SIZE + lanes
         a = tl.load(QUANTIZED + rows[:, None] * K + k[None, :],
                     (rows[:, None] < M) & (lanes[None, :] < GROUP_SIZE), other=0)
-        b = tl.load(WEIGHT + columns[None, :] * K + k[:, None],
-                    (columns[None, :] < N) & (lanes[:, None] < GROUP_SIZE), other=0)
+        if BITS == 8:
+            b = tl.load(WEIGHT + columns[None, :] * K + k[:, None],
+                        (columns[None, :] < N) & (lanes[:, None] < GROUP_SIZE), other=0)
+        else:
+            # Planar packing within each group keeps neighboring loads contiguous.
+            base = (columns[None, :] * GROUPS + group) * (GROUP_SIZE * BITS // 8)
+            valid = (columns[None, :] < N) & (lanes[:, None] < GROUP_SIZE)
+            low = tl.load(WEIGHT + base + lanes[:, None] % (GROUP_SIZE // 2), valid, other=0).to(tl.int32)
+            code = (low >> (4 * (lanes[:, None] // (GROUP_SIZE // 2)))) & 15
+            if BITS == 6:
+                high = tl.load(WEIGHT + base + (GROUP_SIZE // 2) + lanes[:, None] % (GROUP_SIZE // 4),
+                               valid, other=0).to(tl.int32)
+                code = code | (((high >> (2 * (lanes[:, None] // (GROUP_SIZE // 4)))) & 3) << 4)
+            b = (code - (1 << (BITS - 1))).to(tl.int8)
         dot = tl.dot(a, b, out_dtype=tl.int32)
         act_scale = tl.load(ACT_SCALES + rows * GROUPS + group, rows < M, other=0)
         weight_scale = tl.load(WEIGHT_SCALES + columns * GROUPS + group, columns < N, other=0)
@@ -98,7 +110,7 @@ def weight_layout(weight: Tensor, weight_scale: Tensor, width: int, device: torc
     return n, groups
 
 
-def int8_matmul(quantized, scales, weight, weight_scale, output):
+def int8_matmul(quantized, scales, weight, weight_scale, output, *, bits=8):
     m, k = quantized.shape
     n, groups = weight_scale.shape
     group_size = k // groups
@@ -108,7 +120,7 @@ def int8_matmul(quantized, scales, weight, weight_scale, output):
         block_m, block_n, warps = (128, 128, 8) if m * n >= (1 << 24) else (64, 128, 4)
     grouped_matmul[(triton.cdiv(m, block_m), triton.cdiv(n, block_n))](
         quantized, scales, weight, weight_scale, output, m, n, k, groups, group_size,
-        block_m, block_n, block_k, num_warps=warps, num_stages=2, enable_fp_fusion=False,
+        block_m, block_n, block_k, bits, num_warps=warps, num_stages=2, enable_fp_fusion=False,
     )
 
 

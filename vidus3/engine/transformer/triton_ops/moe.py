@@ -6,6 +6,7 @@ import torch
 import triton
 import triton.language as tl
 from torch import Tensor
+from ...placement import active
 from triton.language.extra.cuda import libdevice
 
 
@@ -79,6 +80,14 @@ def dispatch(indices: Tensor, num_experts: int) -> ExpertRouting:
             scatter_routes[(triton.cdiv(routes, 256),)](
                 indices, cursors, token_indices, expert_indices, reverse_indices, routes, top_k, 256,
             )
+    # Synchronizing counters is deliberately restricted to bounded debug traces.
+    profile = active.get().profile
+    if profile is not None and profile.get("debug") and not torch.cuda.is_current_stream_capturing():
+        samples = profile.setdefault("expert_routing", [])
+        if len(samples) < 256:
+            distribution = counts.tolist()
+            samples.append({"tokens": tokens, "top_k": top_k, "experts": num_experts,
+                            "used": sum(n > 0 for n in distribution), "counts": distribution})
     return ExpertRouting(token_indices, expert_indices, reverse_indices, row_offsets, tile_offsets)
 
 
@@ -165,7 +174,7 @@ def quantize_grouped_rows(
 
 def grouped_w4a8_linear(
     x: Tensor, weight: Tensor, group_scale: Tensor, channel_scale: Tensor, inv_smooth: Tensor,
-    routing: ExpertRouting, *, gather: bool = False,
+    routing: ExpertRouting, *, gather: bool = False, prequantized: tuple[Tensor, Tensor] | None = None,
 ) -> Tensor:
     """Compute all nonempty expert groups; weights have a leading expert axis."""
     x = x.contiguous()
@@ -179,7 +188,8 @@ def grouped_w4a8_linear(
         col_tiles = triton.cdiv(n, 64)
         grid = (col_tiles, row_tiles) if block_m == 64 else (row_tiles, col_tiles)
         with torch.cuda.device(x.device):
-            quantized, row_scale = quantize_grouped_rows(x, inv_smooth, routing, padded_k, gather)
+            quantized, row_scale = (quantize_grouped_rows(x, inv_smooth, routing, padded_k, gather)
+                                    if prequantized is None else prequantized)
             grouped_matmul[grid](
                 quantized, row_scale, weight, group_scale, channel_scale, output,
                 routing.row_offsets, routing.tile_offsets, experts, n, padded_k, experts.bit_length(),

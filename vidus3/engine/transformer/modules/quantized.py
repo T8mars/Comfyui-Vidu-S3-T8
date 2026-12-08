@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import torch
 from torch import Tensor, nn
+from ...placement import active
 
 
 def _project_partitions(module, x, fn):
@@ -19,6 +20,32 @@ def _project_partitions(module, x, fn):
                   module.channel_scale[i], module.inv_smooth if column else module.inv_smooth[i])
                for i, part in enumerate(parts)]
     return torch.cat(outputs, dim=-1) if column else torch.stack(outputs).sum(dim=0)
+
+
+def _shared_column(module, x, routing=None, gather=False):
+    """The four column shards share both input rows and the inverse smoother."""
+    from ..triton_ops.w4a8 import w4a8_quantize_rows, w4a8_linear_prequantized
+    from ..triton_ops.moe import quantize_grouped_rows, grouped_w4a8_linear
+
+    if x.shape[-1] != module.in_features or not x.is_cuda:
+        raise ValueError("Invalid CUDA activation width for W4A8 column projection")
+    x = x.contiguous()
+    with torch.cuda.device(x.device):
+        if routing is None:
+            flat = x.reshape(-1, module.in_features)
+            if not flat.shape[0]:
+                return x.new_empty((*x.shape[:-1], module.weight.shape[0] * module.weight.shape[1]))
+            q, scale = w4a8_quantize_rows(flat, module.inv_smooth)
+            ys = [w4a8_linear_prequantized(q, scale, module.weight[i], module.group_scale[i],
+                                          module.channel_scale[i], dtype=x.dtype) for i in range(4)]
+            return torch.cat(ys, -1).reshape(*x.shape[:-1], -1)
+        if not routing.token_indices.numel():
+            return x.new_empty((0, 4 * module.weight.shape[-2]))
+        packed = quantize_grouped_rows(x, module.inv_smooth, routing, 2 * module.weight.size(-1), gather)
+        return torch.cat([grouped_w4a8_linear(
+            x, module.weight[i], module.group_scale[i], module.channel_scale[i], module.inv_smooth,
+            routing, gather=gather, prequantized=packed) for i in range(4)], -1)
+
 
 
 class Int8Linear(nn.Module):
@@ -65,7 +92,8 @@ class W4A8Linear(nn.Module):
         from ..triton_ops.w4a8 import w4a8_linear
 
         if getattr(self, "local_tp", None):
-            out = _project_partitions(self, x, w4a8_linear)
+            out = (_shared_column(self, x) if self.local_tp == "column" and active.get().mode != "compat"
+                   else _project_partitions(self, x, w4a8_linear))
             return out if self.bias is None else out + self.bias
         if x.shape[-1] != self.in_features:
             raise ValueError(f"Expected {self.in_features} input channels, got {x.shape[-1]}")
@@ -98,6 +126,8 @@ class GroupedW4A8Linear(nn.Module):
         from ..triton_ops.moe import grouped_w4a8_linear
 
         if getattr(self, "local_tp", None):
+            if self.local_tp == "column" and active.get().mode != "compat":
+                return _shared_column(self, x, routing, gather)
             return _project_partitions(
                 self, x, lambda *args: grouped_w4a8_linear(*args, routing, gather=gather))
         if x.shape[-1] != self.in_features:

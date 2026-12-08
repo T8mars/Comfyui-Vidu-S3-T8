@@ -107,15 +107,18 @@ class DenseAttention(nn.Module):
         self.r_embed = nn.Embedding(reference_embeddings, self.head_dim, dtype=dtype) if reference_embeddings else None
 
     def prepare_conditions(self, caption, audio, reference, history, audio_rope, history_rope,
-                           ref_rope, reference_ids, caption_counts):
+                           ref_rope, reference_ids, caption_counts, caption_kv=None, reference_kv=None):
         shape = (self.heads, 3, self.head_dim)
-        cqkv = sequence_to_heads(self.c_qkv(caption).unflatten(-1, shape), caption_counts, self.cp_group)
-        cq, ck, cv = cqkv.unbind(-2)
-        cq, ck, cv = self.c_q_layernorm(cq), self.c_k_layernorm(ck), cv.contiguous()
         caption_out = None
-        if self.c_proj is not None:
-            out = sage_attention(cq[None], ck[None], cv[None])[0]
-            caption_out = self.c_proj(heads_to_sequence(out, caption_counts, self.cp_group).flatten(1))
+        if caption_kv is not None:
+            ck, cv = caption_kv
+        else:
+            cqkv = sequence_to_heads(self.c_qkv(caption).unflatten(-1, shape), caption_counts, self.cp_group)
+            cq, ck, cv = cqkv.unbind(-2)
+            cq, ck, cv = self.c_q_layernorm(cq), self.c_k_layernorm(ck), cv.contiguous()
+            if self.c_proj is not None:
+                out = sage_attention(cq[None], ck[None], cv[None])[0]
+                caption_out = self.c_proj(heads_to_sequence(out, caption_counts, self.cp_group).flatten(1))
 
         audio_counts = sequence_counts(audio_rope.cos.shape[0], self.cp_group)
         aqkv = sequence_to_heads(self.a_qkv(audio).unflatten(-1, shape), audio_counts, self.cp_group)
@@ -132,7 +135,7 @@ class DenseAttention(nn.Module):
         out = sage_attention(aq[None], torch.cat(keys)[None], torch.cat(values)[None])[0]
         audio_out = self.a_proj(heads_to_sequence(out, audio_counts, self.cp_group).flatten(1))
 
-        reference_out, ref_kv = None, None
+        reference_out, ref_kv = None, reference_kv
         if reference is not None:
             ref_counts = sequence_counts(ref_rope.cos.shape[0], self.cp_group)
             rqkv = sequence_to_heads(self.x_qkv(reference).unflatten(-1, shape), ref_counts, self.cp_group)
@@ -268,18 +271,19 @@ class DenseBlock(nn.Module):
         self.x_adamod = self.c_adamod = None
 
     def prepare_conditions(self, caption, audio, reference, history, audio_rope, history_rope,
-                           ref_rope, reference_ids, caption_counts):
-        cs, cg, cms, cmg = self.c_modulation.unbind(0)
+                           ref_rope, reference_ids, caption_counts, caption_kv=None, reference_kv=None):
+        if caption_kv is None:
+            cs, cg, cms, cmg = self.c_modulation.unbind(0)
         aas, ag, ams, amg = self.a_modulation.unbind(0)
         reference_input = None
         if reference is not None:
             rs, rg, rms, rmg = self.x_modulation[0].unbind(0)
             reference_input = self.norm(reference) * rs
         cx, ax, rx, conditions, raw_audio = self.self_attention.prepare_conditions(
-            self.norm(caption) * cs, self.norm(audio) * aas, reference_input,
-            history, audio_rope, history_rope, ref_rope, reference_ids, caption_counts,
+            self.norm(caption) * cs if caption_kv is None else None, self.norm(audio) * aas, reference_input,
+            history, audio_rope, history_rope, ref_rope, reference_ids, caption_counts, caption_kv, reference_kv,
         )
-        if self.c_mlp is not None:
+        if caption_kv is None and self.c_mlp is not None:
             caption = caption + self.norm(cx) * cg
             caption = caption + self.norm(self.c_mlp(self.norm(caption) * cms)) * cmg
         audio = audio + self.norm(ax) * ag

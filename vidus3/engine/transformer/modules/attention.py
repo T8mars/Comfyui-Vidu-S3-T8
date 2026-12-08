@@ -14,11 +14,31 @@ except (ImportError, OSError, RuntimeError):
     sageattn_qk_int8_pv_fp8_cuda = sageattn_qk_int8_pv_fp8_cuda_sm90 = None
 
 
+def validate_official(device, task):
+    # Editing needs Flash for its backbone. Both refiners use the Sage path,
+    # except on SM100/103 where the original backend uses Flash.
+    cap = torch.cuda.get_device_capability(device)
+    if (task == "editing" or cap in ((10, 0), (10, 3))) and _flash is None:
+        raise RuntimeError("官方注意力模式缺少 FlashAttention，请安装匹配的扩展或选择 auto / sdpa")
+    if cap not in ((10, 0), (10, 3)) and (cap not in ((9, 0), (8, 9), (12, 0), (12, 1))
+                                            or sageattn_qk_int8_pv_fp8_cuda is None):
+        raise RuntimeError("当前 GPU 或安装环境不支持官方 SageAttention，请选择 auto / sdpa")
+
+
+def _record(name):
+    profile = active.get().profile
+    if profile is not None:
+        calls = profile.setdefault("attention_calls", {})
+        calls[name] = calls.get(name, 0) + 1
+
+
 def flash_attn_func(q, k, v, causal=False):
     if _flash is not None and q.is_cuda and active.get().attention != "sdpa":
+        _record("flash")
         return _flash(q, k, v, causal=causal)
     if active.get().attention == "official":
         raise RuntimeError("官方注意力模式需要匹配当前环境的 FlashAttention")
+    _record("sdpa")
     result = torch.nn.functional.scaled_dot_product_attention(
         q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), is_causal=causal,
     )
@@ -37,11 +57,13 @@ def sage_attention(q: Tensor, k: Tensor, v: Tensor, *, tensor_layout: str = "NHD
     capability = torch.cuda.get_device_capability(q.device)
     with torch.cuda.device(q.device):
         if capability == (9, 0):
+            _record("sage_sm90")
             return sageattn_qk_int8_pv_fp8_cuda_sm90(
                 q, k, v, tensor_layout=tensor_layout, is_causal=False,
                 qk_quant_gran="per_thread", pv_accum_dtype="fp32+fp32", smooth_k=True,
             )
         if capability in ((8, 9), (12, 0), (12, 1)):
+            _record("sage")
             # Sage's supported Blackwell quantizer uses per-warp Q/K blocks.
             granularity = "per_thread" if capability == (8, 9) else "per_warp"
             return sageattn_qk_int8_pv_fp8_cuda(
@@ -55,4 +77,8 @@ def sage_attention(q: Tensor, k: Tensor, v: Tensor, *, tensor_layout: str = "NHD
                 result = flash_attn_func(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2), causal=False)
                 return result.transpose(1, 2)
             raise ValueError(f"Invalid attention tensor layout: {tensor_layout}")
+    if active.get().attention == "auto":
+        if tensor_layout == "NHD":
+            return flash_attn_func(q, k, v)
+        return flash_attn_func(q.transpose(1, 2), k.transpose(1, 2), v.transpose(1, 2)).transpose(1, 2)
     raise NotImplementedError(f"Avatar and Refiner attention is unavailable for SM{capability[0]}{capability[1]}")

@@ -1,12 +1,37 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from ...weights import encoder_index
 
 import torch
 from transformers import AutoConfig, AutoTokenizer
 from transformers.models.t5gemma.modeling_t5gemma import T5GemmaEncoderModel
 
 _DTYPES = {"bf16": torch.bfloat16, "fp16": torch.float16, "fp32": torch.float32}
+
+
+def encoder_weights(path, subfolder):
+    """Map only the four encoder shards described by the pinned local index.
+
+    Supplying a state dict works on read-only roots, cross-volume Windows
+    installations and Transformers versions that require local shard names.
+    """
+    index = Path(path) / (subfolder or "") / "model.safetensors.index.json"
+    if not index.is_file():
+        return None
+    mapping, compact = encoder_index(index)
+    if not compact:
+        return None
+    from safetensors import safe_open
+    state = {}
+    for name in sorted(set(mapping.values())):
+        with safe_open(str(index.parent / name), framework="pt", device="cpu") as shard:
+            for key, filename in mapping.items():
+                if filename == name:
+                    state[key] = shard.get_tensor(key)
+    return state
 
 
 class _EncoderOnlyModel(T5GemmaEncoderModel):
@@ -138,13 +163,15 @@ class T5GemmaTextEncoder:
         # Select the architecture's supported implementation without changing the host.
         if attn_implementation == "sdpa" and not getattr(model_cls,"_supports_sdpa",True):
             attn_implementation = "eager"
+        state = encoder_weights(path, subfolder)
+        if state is not None:
+            load_kwargs = {k: v for k, v in load_kwargs.items() if k not in ("subfolder", "revision")}
+            load_kwargs.update(state_dict=state, local_files_only=True)
         model = model_cls.from_pretrained(
-            path,
-            config=config,
-            dtype=self.dtype,
-            attn_implementation=attn_implementation,
-            **load_kwargs,
+            path if state is None else None, config=config, dtype=self.dtype,
+            attn_implementation=attn_implementation, **load_kwargs,
         )
+        del state, load_kwargs
         self.encoder = model.encoder.eval().requires_grad_(False)
         del model
         if pipeline_devices:

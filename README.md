@@ -38,6 +38,21 @@ python -m pip install -r custom_nodes/Comfyui-Vidu-S3-T8/requirements.txt
 
 </details>
 
+## 0.3.0 加速与量化
+
+桌面版打开「高级设置」，ComfyUI 打开「加载模型」节点。已有工作流沿用原精度。上方 v0.2.1 的下载链接保留旧版安装包和教学素材。
+
+| 使用场景 | 建议设置 | 作用 |
+| --- | --- | --- |
+| 常规生成 | `auto` + `quantized` | Mini 用 INT8，Pro 用校准 W4A8。单卡 Mini 优先让视频层常驻。离线单卡遇到 CUDA 显存不足时自动用逐层加载重试一次。 |
+| 显存紧张 | `stream` + `cpu` 文本编码 | 逐层调入需要的权重。先从 384 档开始。 |
+| 实验性压缩 | 单卡 Mini 选 `int6` 或 `int4` | 每次加载时在内存中压缩中间层 MLP，保留注意力、首尾层和精修器精度。会增加准备时间，人物细节可能变化。 |
+| 同种子对照 | `compat` + `quantized` | 使用原分层策略，关闭新增的 Mini 条件缓存和 Pro 列投影复用。 |
+
+内置下载器只取锁定版本的 4 个文本编码分片，节省约 20.66 GiB。旧的 9 分片目录可继续使用。四款量化模型去重共约 244.64 GiB，单独使用 Avatar Mini 约 61.06 GiB。实验压缩复用 Mini INT8 下载，原始文件保持不变。
+
+输出 JSON 记录实际注意力调用、常驻层数、各阶段耗时和峰值显存。混合精度的 `saved_weight_bytes` 只统计压缩的权重。自动策略可利用省下的空间让更多层常驻，显存峰值未必同比降低。
+
 ## 在 ComfyUI 复现第一镜
 
 ![ComfyUI 画布加载雨夜列车的首帧、驱动音频、数字人节点及原片预览](https://raw.githubusercontent.com/T8mars/Comfyui-Vidu-S3-T8/main/docs/media/comfyui.jpg)

@@ -41,12 +41,49 @@ def partial_size(part, expected):
     return size if size<=expected else 0
 
 
-def files_for(model: str, precision="quantized"):
-    if model not in MODELS or precision not in ("bf16", "quantized"):
+# The locked T5Gemma index assigns encoder weights exclusively to shards 1–4.
+# Keep the original verified index and derive a private loader view. Do not
+# rewrite shared weights or assume a custom model follows this layout.
+TEXT_INDEX = "local/text_encoder/model.safetensors.index.json"
+DECODER_ONLY = frozenset(f"local/text_encoder/model-{i:05d}-of-00009.safetensors" for i in range(5, 10))
+COMPACT_DIGEST = "git:cba4e630b6d649b8aa1066868e24a98597ac92b7"
+
+
+def compact_supported():
+    return any(f["path"] == TEXT_INDEX and f["digest"] == COMPACT_DIGEST for f in LOCK["files"])
+
+
+def encoder_index(index):
+    raw = index.read_bytes()
+    data = json.loads(raw)
+    mapping = data["weight_map"]
+    identity = "git:" + hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+    if identity == COMPACT_DIGEST:
+        mapping = {key: name for key, name in mapping.items() if key.startswith("model.encoder.")}
+        if set(mapping.values()) != {f"model-{i:05d}-of-00009.safetensors" for i in range(1, 5)}:
+            raise ValueError("T5Gemma 编码器索引与锁定版本不匹配")
+        return mapping, True
+    return mapping, False
+
+
+def export_precision(model, precision):
+    if precision in ("int6", "int4") and model.endswith("-mini"):
+        return "quantized"
+    if precision not in ("bf16", "quantized"):
+        raise ValueError("INT6 和 INT4 仅适用于 Mini 主干，Pro 已使用校准 W4A8")
+    return precision
+
+
+def files_for(model: str, precision="quantized", *, full_text=False):
+    precision = export_precision(model, precision)
+    if model not in MODELS:
         raise ValueError("模型或精度不存在")
     task = model.split("-")[0]
+    compact = not full_text and compact_supported()
     for item in LOCK["files"]:
         p = item["path"]
+        if compact and p in DECODER_ONLY:
+            continue
         if "/backbone/" in p and not p.startswith(f"{model}/backbone/{precision}/"):
             continue
         if p.startswith("refiner/") and not p.startswith(f"refiner/{task}/"):
@@ -221,7 +258,7 @@ def ensure_file(root, item, stop, notify, token=None, cache=None, verify=False):
 
 
 def download(root, models, *, precision="quantized", token=None, cache=None, stop=None,
-             notify=lambda event: None, workers=5, verify=False):
+             notify=lambda event: None, workers=5, verify=False, full_text=False):
     root = Path(root).expanduser().resolve()
     root.mkdir(parents=True, exist_ok=True)
     stop = stop or threading.Event()
@@ -239,7 +276,7 @@ def download(root, models, *, precision="quantized", token=None, cache=None, sto
             cache=os.environ.get("HF_HUB_CACHE") or Path.home()/".cache/huggingface/hub"
     items = {}
     for m in models:
-        for f in files_for(m, precision):
+        for f in files_for(m, precision, full_text=full_text):
             items.setdefault(f["path"], f)
     need = 0
     for name, f in items.items():
@@ -278,6 +315,7 @@ if __name__ == "__main__":
     parser.add_argument("--models", nargs="+", choices=MODELS, default=list(MODELS))
     parser.add_argument("--workers", type=int, default=6)
     parser.add_argument("--verify", action="store_true")
+    parser.add_argument("--full-text", action="store_true", help="Include optional T5Gemma decoder shards")
     args = parser.parse_args()
     previous = {}
     def display(event):
@@ -285,4 +323,4 @@ if __name__ == "__main__":
         if event["stage"] not in ("verify", "download") or time.monotonic() - previous.get(k, 0) > 60:
             print(json.dumps(event, ensure_ascii=False), flush=True)
             previous[k] = time.monotonic()
-    download(args.root, args.models, notify=display, workers=args.workers, verify=args.verify)
+    download(args.root, args.models, notify=display, workers=args.workers, verify=args.verify, full_text=args.full_text)

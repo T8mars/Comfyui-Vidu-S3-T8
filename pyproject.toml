@@ -1,6 +1,6 @@
 [project]
 name = "comfyui-vidu-s3-t8"
-version = "0.2.1"
+version = "0.3.0"
 description = "Run Vidu S3 Avatar and video editing locally in ComfyUI. Supports Mini and Pro, timelines, live sessions and eight example workflows."
 license = { file = "LICENSE" }
 dependencies = [

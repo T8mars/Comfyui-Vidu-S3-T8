@@ -3,7 +3,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
-from dataclasses import asdict
+from dataclasses import asdict, replace
 import gc
 import hashlib
 import json
@@ -14,7 +14,7 @@ import time
 
 from . import UPSTREAM_REVISION, __version__
 from .request import Request
-from .weights import file_size
+from .weights import file_size, encoder_index, export_precision
 
 GPU_LOCK = threading.Lock()
 
@@ -31,7 +31,7 @@ def hash_file(path, check):
 def validate_model(job):
     from .engine.apps.checkpoint_manifest import read_export_manifest
     root = Path(job.root)
-    backbone = root / job.model / "backbone" / job.precision
+    backbone = root / job.model / "backbone" / export_precision(job.model, job.precision)
     refiner = root / "refiner" / job.task / "quantized"
     text = root / "local/text_encoder"
     wav = root / "local/wav2vec"
@@ -50,7 +50,7 @@ def validate_model(job):
         if index.is_file():
             relative=index.relative_to(root).as_posix()
             try:
-                mapping=json.loads(index.read_text(encoding="utf8"))["weight_map"]
+                mapping=encoder_index(index)[0] if folder == text else json.loads(index.read_text(encoding="utf8"))["weight_map"]
                 if not isinstance(mapping,dict) or not mapping:
                     raise ValueError("empty weight map")
                 if any(not isinstance(n,str) or Path(n).name!=n or not n.endswith(".safetensors") for n in mapping.values()):
@@ -85,7 +85,7 @@ def parameters(job, timeline, components, torch, device):
         refiner_gemm_backend="int8")
 
 
-def _execute(job, timeline, components, check, progress, preview, rank=0):
+def _execute(job, timeline, components, check, progress, preview, rank=0, *, retry_seconds=None):
     import torch
     import torch.distributed as dist
     from .engine.apps import validate_transformers as stages
@@ -95,8 +95,11 @@ def _execute(job, timeline, components, check, progress, preview, rank=0):
     started = time.monotonic()
     report = dict(rank=rank, stages=[], tensors=[], prompt_changes=[], debug=job.debug, torch=torch.__version__,
                   cuda=torch.version.cuda, gpu=torch.cuda.get_device_name(device))
-    policy = Policy(job.placement, check, progress, job.attention)
+    policy = Policy(job.placement, check, progress, job.attention, precision=job.precision, profile=report)
     with torch.cuda.device(device), torch.inference_mode(), running(policy):
+        if job.attention == "official":
+            from .engine.transformer.modules.attention import validate_official
+            validate_official(device, job.task)
         args = parameters(job, timeline, components, torch, device)
         report["text_device"] = args.text_device
         with stages.stage(report, "prepare_inputs"):
@@ -107,7 +110,15 @@ def _execute(job, timeline, components, check, progress, preview, rank=0):
                 data = payload[0]
         with stages.stage(report, "encode_pixels"):
             stages.encode_pixels(args, data, device, report)
-        with stages.stage(report, "backbone"):
+        tokens = 0
+        if job.task == "avatar":
+            grid = (data["height"] // 16) * (data["width"] // 16)
+            frames = min(19, 1 + 3 * round(job.duration * 2))
+            references = data.get("reference_latents", {})
+            ref_tokens = max((sum(references[p].shape[-1] * references[p].shape[-2] for p in e.images)
+                              for e in data["avatar_reference_timeline"]), default=0)
+            tokens = frames * grid + ref_tokens + max(0, max(c["tokens"] for c in data["captions"]) - 512)
+        with running(replace(policy, window_tokens=tokens)), stages.stage(report, "backbone"):
             low = stages.generate_low_res(args, data, device, report)
         job.output.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=job.output.parent, prefix=".s3-") as tmp:
@@ -145,6 +156,9 @@ def _execute(job, timeline, components, check, progress, preview, rank=0):
                                       for k in ("backbone", "refiner")},
                 prompt_timeline=[{k:s[k] for k in ("start", "end", "tokens", "sha256")} for s in data["captions"]],
                 ranks=reports, media=probe, seconds=time.monotonic()-started)
+            if retry_seconds is not None:
+                summary.update(requested_placement="auto", retry_reason="cuda_oom", retry_seconds=retry_seconds)
+                summary["seconds"] += retry_seconds
             sidecar = folder / "result.json"
             sidecar.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf8")
             progress("save", 1, 1)
@@ -240,7 +254,22 @@ def run(job: Request, *, check=lambda: None, progress=lambda *_: None, preview=N
         progress("preflight", 1, 1)
         if job.multi:
             return distributed(job, timeline, components, check, progress)
-        return _execute(job, timeline, components, check, progress, preview)
+        started = time.monotonic()
+        try:
+            return _execute(job, timeline, components, check, progress, preview)
+        except torch.cuda.OutOfMemoryError:
+            if job.placement != "auto":
+                raise
+        # Leave the exception scope first so the traceback cannot retain the model.
+        check()
+        progress("retry_stream", 0, 1)
+        gc.collect()
+        with torch.cuda.device(job.gpu):
+            torch.cuda.empty_cache()
+        check()
+        retry = replace(job, placement="stream", text_device="cpu" if job.text_device=="auto" else job.text_device)
+        return _execute(retry, timeline, components, check, progress, preview,
+                        retry_seconds=time.monotonic() - started)
     finally:
         try:
             gc.collect()

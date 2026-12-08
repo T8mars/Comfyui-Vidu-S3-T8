@@ -408,10 +408,15 @@ def worker():
         def progress(stage,index,total):
             check()
             with LOCK:
-                if stage=="placement":
+                if stage=="retry_stream":
+                    PREVIEWS.pop(job["id"],None)
+                    job.update(stage=stage,step=0,steps=1,progress=0,frame=0,retry_stream=True)
+                elif stage=="placement":
                     job.update(resident=index,layers=total)
-                elif stage in RANGES:
-                    a,b=RANGES[stage]
+                elif stage=="quantize" or stage in RANGES:
+                    a,b=RANGES.get(stage,(25,34))
+                    if stage=="backbone" and job["payload"].get("precision") in ("int6","int4") and total>1:
+                        a=34
                     job.update(stage=stage,step=index,steps=total,progress=round(a+(b-a)*index/max(total,1),1))
         def preview(arr,n,total):
             from PIL import Image
@@ -664,6 +669,8 @@ def system(precision:str="quantized"):
 
 
 def system_snapshot(cfg,precision="quantized"):
+    if precision in ("int4","int6"):
+        precision="quantized"
     drive=cfg["models"]
     while not drive.exists() and drive!=drive.parent:
         drive=drive.parent

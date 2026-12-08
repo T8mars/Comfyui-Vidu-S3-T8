@@ -38,6 +38,21 @@ python -m pip install -r custom_nodes/Comfyui-Vidu-S3-T8/requirements.txt
 
 </details>
 
+## Acceleration and precision in 0.3.0
+
+Open Advanced settings in the app or the Load Model node in ComfyUI. Existing workflows keep their original precision. The v0.2.1 links above point to the previous installers and teaching assets.
+
+| Use case | Settings | Behavior |
+| --- | --- | --- |
+| Everyday generation | `auto` + `quantized` | Mini uses INT8 and Pro uses calibrated W4A8. Single-GPU Mini prioritizes video layers. Offline single-GPU jobs retry once with layer streaming after a CUDA out-of-memory error. |
+| Limited VRAM | `stream` + `cpu` text encoder | Load weights on demand. Start at 384. |
+| Experimental compression | `int6` or `int4` on single-GPU Mini | Repack intermediate MLPs in memory at each load. Attention, first and last blocks and the refiner keep their precision. Expect extra load time and possible changes to facial detail. |
+| Compare the same seed | `compat` + `quantized` | Use legacy placement and disable the new Mini condition cache and shared Pro column quantization. |
+
+The built-in downloader uses four pinned text encoder shards, saving about 20.66 GiB. Existing nine-shard installations still work. The four quantized variants share about 244.64 GiB in total. Avatar Mini alone needs about 61.06 GiB. Both experimental modes reuse the original Mini INT8 download and leave it intact.
+
+The output JSON records the attention backends used, resident layers, stage times and peak VRAM. The `saved_weight_bytes` field measures packed weights only. Automatic placement can use the freed space for more resident layers, so peak VRAM may change less.
+
 ## Recreate the first shot in ComfyUI
 
 ![Night train workflow showing the portrait, audio, Avatar node and original clip preview](https://raw.githubusercontent.com/T8mars/Comfyui-Vidu-S3-T8/main/docs/media/comfyui.jpg)

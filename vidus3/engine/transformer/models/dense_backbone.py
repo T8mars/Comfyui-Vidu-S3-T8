@@ -10,6 +10,7 @@ import torch
 import torch.distributed as dist
 from torch import Tensor, nn
 
+from ...placement import active, iter_blocks
 from ..base import ViduS3AvatarBackboneRequest, ViduS3BackboneOutput, ViduS3EditingBackboneRequest
 from ..modules.dense import (
     ChunkKV, DenseBlock, EditingAttentionStage, EditingConditions, EditingPositions, FinalLayer, KV, RMSNorm,
@@ -169,6 +170,10 @@ class ViduS3DenseBackbone(nn.Module):
             self.final_layer.precompute_adaln(embeddings)
         self.timestep_embed = None
         from ...placement import place
+        policy = active.get()
+        if policy.precision in ("int6", "int4"):
+            from ..modules.compact import compact_mini
+            compact_mini(self, int(policy.precision[-1]), policy)
         place(self)
         self.reset()
 
@@ -208,8 +213,16 @@ class ViduS3DenseBackbone(nn.Module):
         dac, audio = self.prepare_audio(request, chunk)
         if len(request.references) > 3:
             raise ValueError("Mini accepts at most three references")
+        reuse = active.get().mode != "compat" and not prefill
+        caption_cache = self.caption_cache if reuse and request.prompt is None else ()
+        reference_cache = (self.reference_cache if reuse and request.cache_references
+                           and request.references is self.reference_inputs else ())
+        profile = active.get().profile
+        if profile is not None:
+            for key, hit in (("caption_kv_hits", caption_cache), ("reference_kv_hits", reference_cache)):
+                profile[key] = profile.get(key, 0) + int(bool(hit))
         refs, ref_grids = [], []
-        for ref in request.references:
+        for ref in (() if reference_cache else request.references):
             if ref.ndim != 5 or ref.shape[:3] != (1, channels, 1):
                 raise ValueError(f"Reference must have shape [1,{channels},1,h,w]")
             ref_grids.append(tuple(ref.shape[2:]))
@@ -234,14 +247,16 @@ class ViduS3DenseBackbone(nn.Module):
         )
 
         caption_counts = sequence_counts(len(caption), self.cp_group)
-        caption_tokens = self.c_embed(split_sequence(caption, self.cp_group))
+        caption_tokens = None if caption_cache else self.c_embed(split_sequence(caption, self.cp_group))
         audio_tokens = self.a_embed(split_sequence(audio, self.cp_group))
         reference_tokens = self.patch_embed(split_sequence(torch.cat(refs), self.cp_group)) if refs else None
         conditions, new_audio = [], []
-        for i, block in enumerate(self.vidu_blocks):
+        branches = "a" + ("" if caption_cache else "c") + ("x" if refs else "")
+        for i, block in enumerate(iter_blocks(self.vidu_blocks, branches)):
             caption_tokens, audio_tokens, reference_tokens, condition, raw_audio = block.prepare_conditions(
                 caption_tokens, audio_tokens, reference_tokens,
                 [part.audio[i] for part in cache], audio_rope, audio_history_rope, ref_rope, reference_ids, caption_counts,
+                caption_cache[i] if caption_cache else None, reference_cache[i] if reference_cache else None,
             )
             conditions.append(condition)
             new_audio.append(raw_audio)
@@ -280,6 +295,12 @@ class ViduS3DenseBackbone(nn.Module):
         self.cache, self.chunk_index = cache, chunk + 1
         self.pending_i0_video_kv = pending_i0
         self.grid, self.prompt, self.generator = grid, caption, generator
+        self.caption_cache = tuple(c.caption for c in conditions) if active.get().mode != "compat" else ()
+        if request.cache_references and request.references and active.get().mode != "compat":
+            self.reference_inputs = request.references
+            self.reference_cache = tuple(c.reference for c in conditions)
+        else:
+            self.reference_inputs, self.reference_cache = None, ()
         video = gather_sequence(video, sequence_counts(frames * height * width, self.cp_group), self.cp_group)
         video = video.reshape(frames, height, width, channels).permute(3, 0, 1, 2).unsqueeze(0).contiguous()
         return ViduS3BackboneOutput(video, dac.T.unsqueeze(0).contiguous())
@@ -367,7 +388,7 @@ class ViduS3DenseBackbone(nn.Module):
     def forward(self, video, step: int, conditions, cache, video_rope, history_rope, *, write: bool):
         video = self.patch_embed(video)
         saved = []
-        for i, (block, condition) in enumerate(zip(self.vidu_blocks, conditions)):
+        for i, (block, condition) in enumerate(zip(iter_blocks(self.vidu_blocks, "x"), conditions)):
             video, kv = block(video, step, condition, [part.video[i] for part in cache], video_rope, history_rope)
             if write:
                 saved.append(kv)
@@ -377,7 +398,7 @@ class ViduS3DenseBackbone(nn.Module):
         video = self.patch_embed(split_sequence(video, self.cp_group))
         source = self.patch_embed(split_sequence(source, self.cp_group))
         saved = []
-        for i, block in enumerate(self.vidu_blocks):
+        for i, block in enumerate(iter_blocks(self.vidu_blocks, "x")):
             if layers is None:
                 conditions, history, stage = self.static_conditions[i], [part[i] for part in cache], None
             else:
@@ -439,6 +460,7 @@ class ViduS3DenseBackbone(nn.Module):
         self.pending_i0_video_kv: list[KV] | None = None
         self.editing_cache: tuple[list[KV], ...] = ()
         self.static_conditions: tuple[EditingConditions, ...] = ()
+        self.caption_cache, self.reference_cache, self.reference_inputs = (), (), None
         self.chunk_index = 0
         self.grid = self.prompt = self.generator = None
 

@@ -160,9 +160,12 @@ class LiveHub:
                     if not self.allow_model:
                         return 409,{"code":"select_in_node","message":"请在加载模型节点中切换模型并重新执行"}
                     path=self.root_provider() if self.root_provider else self.job.root
-                    if not weights.scan(path,name,self.job.precision)["ready"]:
+                    precision=self.job.precision
+                    if name.endswith("-pro") and precision in ("int4","int6"):
+                        precision="quantized"
+                    if not weights.scan(path,name,precision)["ready"]:
                         return 409,{"code":"missing_weights","message":"请先补齐所选模型权重","active_model":self.job.model}
-                    self.job=replace(self.job,model=name)
+                    self.job=replace(self.job,model=name,precision=precision)
             models=[dict(id=m,task=m.split("-")[0],variant=m.split("-")[1],label=m.replace("-"," ").title()) for m in weights.MODELS]
             return 200,dict(models=models,active_model=self.job.model,target_model=None,status="ready",
                             busy=bool(self.busy or self.sockets),error=None,can_switch=self.allow_model)
@@ -402,8 +405,8 @@ class LiveHub:
             name=query.get("model",[None])[0]
             if self.allow_model and not self.busy and not self.sockets and not self.network and name in weights.MODELS:
                 options={"model":name}
-                choices={"resolution":PRESETS,"precision":("quantized","bf16"),
-                         "placement":("auto","resident","stream"),"attention":("auto","sdpa","official"),
+                choices={"resolution":PRESETS,"precision":("quantized","bf16","int6","int4"),
+                         "placement":("auto","resident","stream","compat"),"attention":("auto","sdpa","official"),
                          "text_device":("auto","cpu","cuda")}
                 for key,allowed in choices.items():
                     if key in query and query[key][0] in allowed:
@@ -412,6 +415,8 @@ class LiveHub:
                     value=query.get(key,[""])[0]
                     if re.fullmatch("[0-9]{1,19}",value) and int(value)<limit:
                         options[key]=int(value)
+                if name.endswith("-pro") and options.get("precision",self.job.precision) in ("int6","int4"):
+                    options["precision"]="quantized"
                 self.job=replace(self.job,**options)
             html=(BASE/"panel/index.html").read_text(encoding="utf8")
             return await HTMLResponse(html,headers={"Cache-Control":"no-store","Referrer-Policy":"no-referrer"})(scope,receive,send)

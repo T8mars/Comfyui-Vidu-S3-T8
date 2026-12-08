@@ -12,6 +12,7 @@ import torch
 import torch.distributed as dist
 from torch import Tensor, nn
 
+from ...placement import iter_blocks
 from ..base import ViduS3AvatarBackboneRequest, ViduS3BackboneOutput, ViduS3EditingBackboneRequest
 from ..modules.layers import CaptionEmbedding, TimestepEmbedding, renoise_avatar_head, validate_i0_renoise_t
 from ..modules.moe import (
@@ -384,7 +385,7 @@ class ViduS3MoEBackbone(nn.Module):
                     tuple(math.prod(shape) for shape in reference_grids),
                     len(prompt),
                 )
-                for i, (block, history) in enumerate(zip(self.vidu_blocks, self.history)):
+                for i, (block, history) in enumerate(zip(iter_blocks(self.vidu_blocks, "xa" if caption_kv is not None else "xac"), self.history)):
                     x, audio, refs, caption, current = block.avatar(
                         x, audio, refs, caption, step, pos, history,
                         caption_kv=None if caption_kv is None else caption_kv[i], caption_pending=caption_pending,
@@ -435,7 +436,7 @@ class ViduS3MoEBackbone(nn.Module):
                     histories, pos = editing_window.history, editing_window.positions
                 if graph_inputs is None:
                     cache_sink = self.chunk_index < self.sink_frames
-                for i, block in enumerate(self.vidu_blocks):
+                for i, block in enumerate(iter_blocks(self.vidu_blocks, "x")):
                     if graph_inputs is None:
                         history, condition = histories[i], self.static_conditions[i]
                         workspace = None if editing_window is None else editing_window.layers[i]

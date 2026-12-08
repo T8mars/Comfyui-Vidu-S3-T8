@@ -42,7 +42,8 @@ class DeviceRuntime:
         self.video=None
         self.encoder=None
         self.raw_preview=False
-        self.caption_cache={}
+        from .engine.text_encoder.cache import CaptionCache
+        self.caption_cache=CaptionCache()
 
     def check(self):
         if self.cancel.is_set() or self.closed:
@@ -73,7 +74,11 @@ class DeviceRuntime:
                 # The second stage sees the first stage's allocations. Re-evaluate the
                 # available memory for each model, keeping room for KV and feedback.
                 mode=self.job.placement
-                with torch.cuda.device(device),torch.inference_mode(),running(Policy(mode,self.check,attention=self.job.attention,live=True)):
+                if self.job.attention=="official" and not self.resources:
+                    from .engine.transformer.modules.attention import validate_official
+                    validate_official(device,self.job.task)
+                with torch.cuda.device(device),torch.inference_mode(),running(Policy(mode,self.check,attention=self.job.attention,live=True,precision=self.job.precision,
+                        window_tokens=19 * ((self.preset + 15) // 16) * ((self.preset + 15) // 16 + 1))):
                     yield device
             except BaseException:
                 self.clear()
@@ -83,20 +88,11 @@ class DeviceRuntime:
         from .engine.text_encoder import T5GemmaTextEncoder
         if not isinstance(caption,str) or not caption.strip():
             raise ValueError("请输入动作或编辑提示")
-        if caption in self.caption_cache:
-            return self.caption_cache[caption]
-        text=T5GemmaTextEncoder(str(self.job.root/"local/text_encoder"),
-                               device="cuda" if self.job.text_device=="cuda" else "cpu",
-                               dtype="bf16",pipeline_parallel=False)
-        try:
-            hidden,mask=text.encode(caption,return_attention_mask=True)
-            result=hidden.cpu().clone(),mask.cpu().clone()
-            if len(self.caption_cache)>=8:
-                del self.caption_cache[next(iter(self.caption_cache))]
-            self.caption_cache[caption]=result
-            return result
-        finally:
-            text.release()
+        from .engine.placement import active
+        from .engine.text_encoder.cache import encode_prompts
+        device="cuda" if self.job.text_device=="cuda" else "cpu"
+        return encode_prompts(self.job.root/"local/text_encoder", device, [caption],
+                              T5GemmaTextEncoder, active.get(), cache=self.caption_cache)[0]
 
     def clear(self):
         with self.guard:
@@ -131,7 +127,8 @@ class DeviceRuntime:
         cfg["video_vae"]["path"]=str(root/"local/video_vae")
         cfg["lightvae"]["path"]=str(root)
         cfg["text_encoder"].update(path=str(root/"local/text_encoder"),pipeline_parallel=False)
-        cfg["transformer"].update(path=str(root),subfolder=self.job.model+"/backbone/"+self.job.precision)
+        from .weights import export_precision
+        cfg["transformer"].update(path=str(root),subfolder=self.job.model+"/backbone/"+export_precision(self.job.model,self.job.precision))
         if self.job.precision=="bf16":
             cfg["transformer"]["gemm_backend"]="bf16"
         cfg["refiner"]["path"]=str(root)
@@ -193,6 +190,7 @@ class NativeAvatar(DeviceRuntime):
         self.prompt="A person talking."
         self.prepared={}
         self.references={}
+        self.reference_inputs=()
         self.pending=[]
         self.revision=0
         self.frame=0
@@ -251,6 +249,7 @@ class NativeAvatar(DeviceRuntime):
             self.revision=prompt_revision
             self.prepared.clear()
             self.references.clear()
+            self.reference_inputs=()
             self.pending.clear()
             embedding=self.caption(bb._caption(prompt or self.prompt))
             self._load(device)
@@ -301,11 +300,15 @@ class NativeAvatar(DeviceRuntime):
                 img=reference_pixels(mime,payload,self.preset)
                 old=self.prepared.get(ref_id)
                 available[ref_id]=old[1] if old and old[0]==_reference_key(img) else self._image(device,*img)
-            self.references={k:available[k] for k in batch.active_ids}
+            updated={k:available[k] for k in batch.active_ids}
+            embedding=self.caption(_caption(batch.prompt))
+            if tuple(updated) != tuple(self.references) or any(updated[k] is not self.references[k] for k in updated):
+                self.reference_inputs=tuple(updated.values())
+            self.references=updated
             self.queue_revision=batch.queue_revision
             event=dict(kind="reference.applied",revision=batch.revision,queue_revision=batch.queue_revision,
                        active_reference_ids=batch.active_ids,evicted_reference_ids=batch.removed_ids)
-            self.pending.append((self.caption(_caption(batch.prompt)),event))
+            self.pending.append((embedding,event))
 
     def audio(self,pcm,pts_ms):
         import torch
@@ -326,7 +329,7 @@ class NativeAvatar(DeviceRuntime):
                 prompt=hidden.to(device) if hidden is not None else None,
                 prompt_mask=mask.to(device) if mask is not None else None,
                 audio_ref=audio.to(device),speech_cond=speech.to(device),resolution=self.geometry,
-                seed=self.job.seed,references=tuple(self.references.values()),cache_references=True,mode="decode")).video_latent
+                seed=self.job.seed,references=self.reference_inputs,cache_references=True,mode="decode")).video_latent
             if self.head is not None:
                 latent=torch.cat((self.head,latent),dim=2)
                 self.head=None
@@ -364,6 +367,7 @@ class NativeAvatar(DeviceRuntime):
         with self.guard:
             self.head=self.feedback=self.previous=None
             self.references.clear()
+            self.reference_inputs=()
             self.prepared.clear()
             self.pending.clear()
             super().clear()
