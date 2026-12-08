@@ -1,36 +1,74 @@
-# Vidu S3 · ComfyUI 原生节点
+# Vidu S3 · ComfyUI 原生节点与 Windows 整合包
 
-**简体中文** · [English](README_EN.md)　|　[模型下载](https://huggingface.co/t8star/Vidu-S3-Comfy) · [示例工作流](example_workflows) · [上游项目](https://github.com/shengshu-ai/Vidu-S3)
+**简体中文** · [English](README_EN.md)　｜　[下载 v0.2.1](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/tag/v0.2.1) · [模型](https://huggingface.co/t8star/Vidu-S3-Comfy) · [示例工作流](example_workflows) · [上游项目](https://github.com/shengshu-ai/Vidu-S3)
 
-在 ComfyUI 内直接运行 Vidu S3。用一张人像和一段语音生成数字人，或用文字和参考图编辑视频。包含 **10 个原生节点、8 个工作流**，支持 Mini、Pro、动作时间轴和实时面板。视频推理在本机完成，无需桌面整合包、外部推理服务或其他自定义节点。
+用一张人像和一段语音生成数字人，或用文字和参考图编辑视频。**10 个原生节点、8 套内置工作流**，支持 Mini、Pro、动作时间轴和实时互动。ComfyUI 与 Windows 桌面版可独立运行，也可以共用模型目录。
 
-## 安装
+[![《下一帧》四段数字人样片动态预览，点击下载 60 秒片头](https://raw.githubusercontent.com/T8mars/Comfyui-Vidu-S3-T8/main/docs/media/next-frame.webp)](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/Next-Frame.mp4)
 
-Windows 独立版可在 [GitHub Releases](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/latest) 下载 `Vidu-S3-Portable-Setup.zip`。解压后双击安装脚本，首次安装会从官方源下载运行时。后续兼容版本可在整合包的设置中自动下载，重启后生效。[桌面说明](https://github.com/T8mars/Comfyui-Vidu-S3-T8/blob/main/desktop/README.md)
+**《下一帧》**　[60 秒片头 · 1080p](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/Next-Frame.mp4)　·　[20 秒首帧对照](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/Before-After.mp4)　·　[四套教学工作流与输入 · 10 MB](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/ComfyUI-Class.zip)　·　[完整教学包 · 658 MB](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/Next-Frame-T8star.zip)
 
-在 ComfyUI Manager 中搜索 **Vidu S3**，选择发布者 **t8star** 的 [Vidu S3 · T8star-Aix](https://registry.comfy.org/nodes/comfyui-vidu-s3-t8)，安装后重启。手动安装时，在 ComfyUI 根目录使用宿主的 Python 执行以下命令，保留现有 CUDA 版 PyTorch。
+四段原片均由 Avatar Mini 在本地生成，输出为 1376 × 768、24 fps。片头另加三维纸鹤、转场、配乐和字幕。点击场景名可下载带原声的独立 MP4。
+
+| 样片 | 观察重点 | 生成时长 | 种子 |
+| --- | --- | ---: | ---: |
+| [雨夜列车](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/train.mp4) | 问句中的眉眼和口型 | 4.5 秒 | 213 |
+| [黑沙海岸](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/sea.mp4) | 发丝与海浪的运动 | 4 秒 | 814 |
+| [星空剧场](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/sky.mp4) | 眨眼与冷暖侧光 | 4.5 秒 | 3141 |
+| [放映室](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/end.mp4) | 停顿和收尾微笑 | 4.5 秒 | 1072 |
+
+## 选择运行方式
+
+| 入口 | 安装与启动 |
+| --- | --- |
+| [ComfyUI 原生节点](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/ComfyUI-ViduS3-T8-v0.2.1.zip) | 在 Manager 搜索 [Vidu S3 · T8star-Aix](https://registry.comfy.org/nodes/comfyui-vidu-s3-t8)，核对发布者 `t8star`。也可解压到 `ComfyUI/custom_nodes/`，安装依赖后重启。 |
+| [Windows 独立整合包](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/Vidu-S3-Portable-Setup.zip) | 解压后双击 `Install-Vidu-S3.cmd`，安装完成后运行 `ViduS3.exe`。首次安装需联网下载运行时，后续可在设置中自动下载兼容更新。[桌面说明](https://github.com/T8mars/Comfyui-Vidu-S3-T8/blob/main/desktop/README.md) |
+
+两种安装包均不含模型。需要支持 BF16 的 NVIDIA 显卡、CUDA 版 PyTorch、匹配的 Triton 和 FFmpeg。建议首次试跑用 **Mini、384 档、3 秒**。显存紧张时用 `stream` 逐层卸载，并将文本编码器设为 `cpu`。
+
+<details>
+<summary>使用 Git 手动安装节点</summary>
+
+在支持 V3 节点的 ComfyUI 根目录执行，使用宿主 Python 并保留已有的 CUDA 版 PyTorch。
 
 ```bash
 git clone https://github.com/T8mars/Comfyui-Vidu-S3-T8.git custom_nodes/Comfyui-Vidu-S3-T8
 python -m pip install -r custom_nodes/Comfyui-Vidu-S3-T8/requirements.txt
 ```
 
-需要支持 V3 节点的 ComfyUI、支持 BF16 的 NVIDIA 显卡、匹配的 Triton 和 FFmpeg。建议先用 **Mini、384 档、3 秒**。显存不足时选 `stream` 并把 `text_device` 设为 `cpu`。Pro 建议使用高速 SSD。
+</details>
 
-## 第一次生成
+## 在 ComfyUI 复现第一镜
 
-1. 从[模型仓库](https://huggingface.co/t8star/Vidu-S3-Comfy)按需下载，保留目录结构。模型根目录为 `ComfyUI/models/Vidu-S3/`，其下直接放置 `editing-mini/` 或 `avatar-mini/`、`refiner/`、`local/` 等目录。也可通过 `extra_model_paths.yaml` 的 `vidu_s3` 注册已有目录。
-2. 打开[工作流 06](example_workflows/06_editing_inspect.json)，选中对应版本并运行 `check`。切换至 `download` 可从上游补齐缺失文件，`verify-and-repair` 会校验并修复。通过上游下载文本编码器时，先取得 [Google T5Gemma](https://huggingface.co/google/t5gemma-9b-9b-prefixlm-it) 访问权限并运行 `hf auth login`。
-3. 将 [04 双参考图编辑](example_workflows/04_editing_two_references.json) 或 [03 数字人](example_workflows/03_avatar_example.json) 拖入画布，点击运行。示例自带素材，成片和参数保存在 `ComfyUI/output/ViduS3/` 下的 MP4 和 JSON 文件中。
+![ComfyUI 画布加载雨夜列车的首帧、驱动音频、数字人节点及原片预览](https://raw.githubusercontent.com/T8mars/Comfyui-Vidu-S3-T8/main/docs/media/comfyui.jpg)
 
-| 工作流 | 输入与用途 |
+1. 按[模型下载说明](https://huggingface.co/t8star/Vidu-S3-Comfy)准备 `avatar-mini` 和共享组件，保留目录结构。默认根目录是 `ComfyUI/models/Vidu-S3/`。已有权重可在 `extra_model_paths.yaml` 注册为 `vidu_s3`。
+2. 打开[工作流 06](example_workflows/06_editing_inspect.json)，切换到 `avatar-mini`，运行 `check`。用 `download` 补齐文件或用 `verify-and-repair` 校验修复。从上游下载文本编码器需要 [T5Gemma 访问权限](https://huggingface.co/google/t5gemma-9b-9b-prefixlm-it) 和 `hf auth login`。
+3. 解压[教学工作流](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/ComfyUI-Class.zip)，把 `input` 中的 **8 个文件**直接复制到 `ComfyUI/input/`。将 `workflows/01_train.json` 拖入画布，确认模型目录和音频后运行。成片与 JSON 报告保存在 `ComfyUI/output/ViduS3/NextFrame/`。
+
+| 内置工作流 | 用途 |
 | --- | --- |
-| 01 / 02 | 换用自己的人像与音频，或输入视频和编辑提示。编辑可保留原声。 |
-| 03 / 04 | 用内置素材试跑数字人或双参考图编辑。 |
-| 05 / 06 | 分段设置动作与参考图，或检查模型、释放资源。 |
-| 07 / 08 | 运行后打开实时面板，使用麦克风、相机或本地文件。 |
+| [01 数字人](example_workflows/01_avatar_inputs.json) · [02 视频编辑](example_workflows/02_editing_inputs.json) | 使用自己的首帧与音频，或编辑视频并选择是否保留原声。 |
+| [03 数字人示例](example_workflows/03_avatar_example.json) · [04 双参考图](example_workflows/04_editing_two_references.json) | 使用内置素材试跑，无需下载教学包。 |
+| [05 时间轴](example_workflows/05_avatar_timeline.json) · [06 检查模型](example_workflows/06_editing_inspect.json) | 分段控制动作、切换参考图，或检查模型。 |
+| [07 实时数字人](example_workflows/07_avatar_live.json) · [08 实时编辑](example_workflows/08_editing_live.json) | 运行后打开实时面板，选择本地文件或采集设备。 |
 
-浏览器采集设备通常需要 localhost 或 HTTPS。实时面板按推理进度更新，24 fps 是视频播放帧率。联网导演默认关闭，启用时请通过环境变量配置 `DASHSCOPE_API_KEY`。
+## Windows 桌面版
+
+![桌面版创作空间，已载入雨夜列车图片和音频并完成预检](https://raw.githubusercontent.com/T8mars/Comfyui-Vidu-S3-T8/main/docs/media/desktop-zh.jpg)
+
+在「模型管理」选择模型目录，回到「创作空间 → 数字人」，载入首帧与音频，填写动作提示词，点击「预检」后生成。可在「任务与历史」回看结果、收藏或复用参数。
+
+<details>
+<summary>课堂放映室与配套素材</summary>
+
+![离线课堂放映室，支持循环播放和首帧对照](https://raw.githubusercontent.com/T8mars/Comfyui-Vidu-S3-T8/main/docs/media/classroom.jpg)
+
+在「设置 → By T8star → 教学样片」打开发布页。解压[完整教学包](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/Next-Frame-T8star.zip)，用浏览器打开 `classroom.html`。按数字键 1–6 切换片头、四段样片与对照短片。包内还提供无对白字幕版、分轨音频、提示词、种子和工作流。
+
+</details>
+
+实时采集通常需要 localhost 或 HTTPS。24 fps 是播放帧率，推理速度取决于硬件。联网导演默认关闭，启用前需配置 `DASHSCOPE_API_KEY` 并确认外发素材范围。
 
 ## 授权
 

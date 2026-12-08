@@ -1,42 +1,80 @@
-# Vidu S3 · Native ComfyUI nodes
+# Vidu S3 · Native ComfyUI nodes and Windows app
 
-[简体中文](README.md) · **English**　|　[Model downloads](https://huggingface.co/t8star/Vidu-S3-Comfy) · [Example workflows](example_workflows) · [Upstream project](https://github.com/shengshu-ai/Vidu-S3)
+[简体中文](README.md) · **English**　|　[Download v0.2.1](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/tag/v0.2.1) · [Models](https://huggingface.co/t8star/Vidu-S3-Comfy) · [Workflows](example_workflows) · [Upstream project](https://github.com/shengshu-ai/Vidu-S3)
 
-Animate a portrait with speech or edit a video with text and reference images. **10 native nodes and 8 workflows** cover Mini and Pro, timed prompts, reference changes and live sessions. Video inference runs inside ComfyUI. No desktop bundle, external inference server or other custom nodes are required.
+Animate a portrait with speech or edit video with text and reference images. **10 native nodes and 8 bundled workflows** cover Mini, Pro, timed prompts and live sessions. ComfyUI and the Windows app run independently and can share one model directory.
 
-## Install
+[![Four Avatar Mini clips from The Next Frame. Click to download the 60-second film.](https://raw.githubusercontent.com/T8mars/Comfyui-Vidu-S3-T8/main/docs/media/next-frame.webp)](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/Next-Frame.mp4)
 
-For the standalone Windows app, download `Vidu-S3-Portable-Setup.zip` from [GitHub Releases](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/latest). Extract the ZIP and run the setup script. It downloads pinned runtimes from their publishers. The app can download compatible updates and apply them when you restart. [Desktop guide](https://github.com/T8mars/Comfyui-Vidu-S3-T8/blob/main/desktop/README.md)
+**The Next Frame**　[60-second film · 1080p](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/Next-Frame.mp4) · [20-second comparison](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/Before-After.mp4) · [Four workflows and inputs · 10 MB](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/ComfyUI-Class.zip) · [Full teaching kit · 658 MB](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/Next-Frame-T8star.zip)
 
-In ComfyUI Manager, search for **Vidu S3**, install [Vidu S3 · T8star-Aix](https://registry.comfy.org/nodes/comfyui-vidu-s3-t8) by **t8star**, then restart. For manual installation, run these commands from the ComfyUI directory with its Python interpreter. Keep the host's CUDA build of PyTorch.
+The four original clips were generated locally with Avatar Mini at 1376 × 768 and 24 fps. The edited film adds a 3D paper crane, transitions, music and Chinese subtitles. Select a scene to download its original MP4 with Mandarin audio.
+
+| Clip | What to watch | Duration | Seed |
+| --- | --- | ---: | ---: |
+| [Night train](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/train.mp4) | Eyebrows and lip shapes during a question | 4.5 s | 213 |
+| [Black sand beach](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/sea.mp4) | Hair and waves in motion | 4 s | 814 |
+| [Observatory](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/sky.mp4) | Blinks under warm and cool light | 4.5 s | 3141 |
+| [Projection booth](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/end.mp4) | A pause and a closing smile | 4.5 s | 1072 |
+
+## Choose an installation
+
+| Download | Setup |
+| --- | --- |
+| [Native ComfyUI nodes](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/ComfyUI-ViduS3-T8-v0.2.1.zip) | Search Manager for [Vidu S3 · T8star-Aix](https://registry.comfy.org/nodes/comfyui-vidu-s3-t8) by `t8star`. For manual setup, extract under `ComfyUI/custom_nodes/`, install dependencies and restart. |
+| [Standalone Windows app](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/Vidu-S3-Portable-Setup.zip) | Extract the ZIP, run `Install-Vidu-S3.cmd`, then launch `ViduS3.exe`. Setup downloads the runtime on first install. Settings supports automatic downloads for compatible updates. [Desktop guide in Chinese](https://github.com/T8mars/Comfyui-Vidu-S3-T8/blob/main/desktop/README.md) |
+
+Download weights separately. Use an NVIDIA GPU with BF16 support, CUDA PyTorch, compatible Triton and FFmpeg. Start with **Mini at 384 for 3 seconds**. If VRAM runs low, use `stream` placement and set the text encoder to `cpu`.
+
+<details>
+<summary>Install the nodes with Git</summary>
+
+From the root of a V3-compatible ComfyUI installation, use its Python interpreter and keep the existing CUDA build of PyTorch.
 
 ```bash
 git clone https://github.com/T8mars/Comfyui-Vidu-S3-T8.git custom_nodes/Comfyui-Vidu-S3-T8
 python -m pip install -r custom_nodes/Comfyui-Vidu-S3-T8/requirements.txt
 ```
 
-Use a V3-compatible ComfyUI build, an NVIDIA GPU with BF16 support, compatible Triton and FFmpeg. Start with **Mini at 384 for 3 seconds**. If VRAM runs low, set placement to `stream` and `text_device` to `cpu`. A fast SSD helps with Pro.
+</details>
 
-## First run
+## Recreate the first shot in ComfyUI
 
-1. Follow the [model card](https://huggingface.co/t8star/Vidu-S3-Comfy) to download one variant and its shared files. Keep `editing-mini/` or `avatar-mini/`, `refiner/`, `local/` and the other folders directly under `ComfyUI/models/Vidu-S3/`. To reuse an existing folder, register it as `vidu_s3` in `extra_model_paths.yaml`.
-2. Open [workflow 06](example_workflows/06_editing_inspect.json), select the matching model and run `check`. Use `download` for missing files or `verify-and-repair` to check hashes and replace damaged files. The node downloads from the original sources. For the upstream text encoder, request [T5Gemma access](https://huggingface.co/google/t5gemma-9b-9b-prefixlm-it) and run `hf auth login`.
-3. Drag [04 Two-reference editing](example_workflows/04_editing_two_references.json) or [03 Avatar](example_workflows/03_avatar_example.json) onto the canvas and run it. Both include sample media. Find the MP4 and matching JSON report in `ComfyUI/output/ViduS3/`.
+![Night train workflow showing the portrait, audio, Avatar node and original clip preview](https://raw.githubusercontent.com/T8mars/Comfyui-Vidu-S3-T8/main/docs/media/comfyui.jpg)
 
-| Workflows | What to try |
+1. Follow the [model card](https://huggingface.co/t8star/Vidu-S3-Comfy) to install `avatar-mini` and the shared components under `ComfyUI/models/Vidu-S3/`. Preserve the folder structure. To reuse an existing directory, register it as `vidu_s3` in `extra_model_paths.yaml`.
+2. Open [workflow 06](example_workflows/06_editing_inspect.json), select `avatar-mini` and run `check`. Use `download` for missing files or `verify-and-repair` to check and restore them. The upstream text encoder requires [T5Gemma access](https://huggingface.co/google/t5gemma-9b-9b-prefixlm-it) and `hf auth login`.
+3. Extract the [teaching workflows](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/ComfyUI-Class.zip). Copy all **eight files** inside `input` directly into `ComfyUI/input/`. Drag `workflows/01_train.json` onto the canvas, check the model folder and audio, then run. Look for the MP4 and JSON report in `ComfyUI/output/ViduS3/NextFrame/`.
+
+| Bundled workflows | Purpose |
 | --- | --- |
-| 01 / 02 | Supply a portrait and audio, or a video and edit instructions. Editing can keep the original audio. |
-| 03 / 04 | Try Avatar or two-reference editing with bundled examples. |
-| 05 / 06 | Time actions and reference changes, or check models and release resources. |
-| 07 / 08 | Run the graph, then open the live panel for microphone, camera or file input. |
+| [01 Avatar](example_workflows/01_avatar_inputs.json) · [02 Editing](example_workflows/02_editing_inputs.json) | Use your own portrait and audio, or edit a clip with optional original audio. |
+| [03 Avatar example](example_workflows/03_avatar_example.json) · [04 Two references](example_workflows/04_editing_two_references.json) | Try bundled media without the teaching kit. |
+| [05 Timeline](example_workflows/05_avatar_timeline.json) · [06 Inspect](example_workflows/06_editing_inspect.json) | Schedule actions and reference changes or check model files. |
+| [07 Live avatar](example_workflows/07_avatar_live.json) · [08 Live editing](example_workflows/08_editing_live.json) | Run the graph and open the live panel for files, microphone or camera input. |
 
-Browser capture usually requires localhost or HTTPS. The live preview updates as frames are generated. Playback is 24 fps. The online director is off by default. To enable it, set `DASHSCOPE_API_KEY` in the environment.
+## Windows app
+
+![The desktop Create view with the train portrait, audio and preflight result](https://raw.githubusercontent.com/T8mars/Comfyui-Vidu-S3-T8/main/docs/media/desktop-en.jpg)
+
+Select a model directory in **Models**. In **Create → Avatar**, load an image and an audio file, enter a motion prompt and run the preflight check before generating. Open **History** to review results, mark favorites or reuse settings.
+
+<details>
+<summary>Offline classroom and teaching material</summary>
+
+![Classroom player with looping and a first-frame comparison](https://raw.githubusercontent.com/T8mars/Comfyui-Vidu-S3-T8/main/docs/media/classroom.jpg)
+
+Open **Settings → By T8star → Tutorial clips** to visit the release. Extract the [full kit](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/Next-Frame-T8star.zip) and open `classroom.html` in a browser. Press 1–6 to switch between the film, four clips and the comparison. The Chinese-language kit includes a version without dialogue subtitles, audio stems, prompts, seeds and workflows.
+
+</details>
+
+Browser capture usually requires localhost or HTTPS. Playback is 24 fps. Inference speed depends on hardware. The online director is off by default. Configure `DASHSCOPE_API_KEY` and review which media will leave the device before enabling it.
 
 ## License
 
 This product is based on Vidu S3.
 
-Use and redistribution are subject to the [license](LICENSE), [notices](NOTICE) and [third-party terms](THIRD_PARTY_NOTICES.md). The EU, UK, US and South Korea require separate written authorization. Review the commercial terms, use media you have rights to process and retain AI-generated labels. [Modifications](MODIFICATIONS.md)
+Use and redistribution are subject to the [license](LICENSE), [notices](NOTICE) and [third-party terms](THIRD_PARTY_NOTICES.md). The EU, UK, US and South Korea require separate written authorization. Review commercial terms, use media you have rights to process and retain AI-generated labels. [Modifications](MODIFICATIONS.md)
 
 ## T8star
 

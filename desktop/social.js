@@ -6,5 +6,6 @@ module.exports = Object.freeze({
   gallery:'https://www.openzhenzhen.com',
   runninghub:'https://www.runninghub.ai/zh-cn/user-center/1907375370302308353/userPost?inviteCode=rh-v1121',
   bundle:'https://pan.quark.cn/s/264edb7e36bd',
+  classroom:'https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/tag/v0.2.1',
   hf:'https://huggingface.co/t8star',
 })
