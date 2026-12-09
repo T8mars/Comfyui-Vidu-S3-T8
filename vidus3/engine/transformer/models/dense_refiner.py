@@ -50,6 +50,7 @@ class ViduS3DenseRefiner(nn.Module):
         gemm_backend: str | None = None,
         task: str = "avatar",
         cp_group: dist.ProcessGroup | None = None,
+        defer_placement: bool = False,
     ) -> None:
         super().__init__()
         if task not in ("avatar", "editing"):
@@ -102,16 +103,14 @@ class ViduS3DenseRefiner(nn.Module):
             )
             self.final_layer = FinalLayer(hidden, channels)
             self.upscaler = LatentUpscaler(channels, config["upscaler_channels"], config["upscaler_blocks"]).float()
+        from . import modulations
+        schedule = (0.0, 0.5)
+        modulation_key = modulations.key(self, schedule)
         load_weights(self, self.path)
-        with torch.no_grad(), torch.autocast("cpu", enabled=False):
-            embeddings = tuple(self.timestep_embed(torch.tensor([time], dtype=self.dtype, device="cpu"))
-                               for time in (0.0, 0.5))
-            for block in self.vidu_blocks:
-                block.precompute_adaln(embeddings)
-            self.final_layer.precompute_adaln(embeddings)
-        self.timestep_embed = None
-        from ...placement import place
-        place(self)
+        modulations.prepare(self, schedule, modulation_key)
+        if not defer_placement:
+            from ...placement import place
+            place(self)
         self.forward_graphs: dict[bool, RefinerGraph] = {}
         self.graph_geometry: torch.Size | None = None
         self.graph_capture_stream: torch.cuda.Stream | None = None

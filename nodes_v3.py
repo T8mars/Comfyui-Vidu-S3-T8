@@ -76,7 +76,7 @@ class LoadModel(io.ComfyNode):
             combo("model", weights.MODELS),
             combo("directory", roots(), tooltip="ComfyUI/models/Vidu-S3 或 extra_model_paths.yaml 中的 vidu_s3"),
             combo("placement", ["auto", "stream", "resident", "compat"], tooltip="auto 优先常驻视频分支，stream 逐层卸载，resident 全量驻留，compat 兼容旧版调度 / Auto prioritizes video weights. Compat uses legacy placement."),
-            combo("attention", ["auto", "sdpa", "official"], advanced=True),
+            combo("attention", ["auto", "sdpa", "official", "cudnn", "sage_triton"], advanced=True),
             combo("text_device", ["auto", "cpu", "cuda"], advanced=True),
             combo("precision", ["quantized", "bf16", "int6", "int4"], advanced=True, tooltip="quantized 使用原生 Mini INT8 或 Pro W4A8。int6 / int4 仅支持单卡 Mini，在内存中压缩中间层 MLP，可能影响画质。 / Experimental mixed precision for single-GPU Mini only. Uses the standard INT8 download."),
             combo("devices", ["single", "nccl-4"], advanced=True),

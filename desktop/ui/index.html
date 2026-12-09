@@ -47,7 +47,7 @@
 <article class="slim"><details><summary data-t="高级设置|Advanced settings"></summary>
 <div class="parameters options">
 <label><span data-t="显存策略|Memory"></span><select id="placement"><option value="auto" data-t="自动加速|Auto"></option><option value="stream" data-t="逐层卸载|Offload"></option><option value="resident" data-t="常驻显存|Resident"></option><option value="compat" data-t="兼容旧版|Compatibility"></option></select></label>
-<label><span data-t="注意力|Attention"></span><select id="attention"><option value="auto" data-t="自动|Auto"></option><option value="sdpa">PyTorch SDPA</option><option value="official">Flash / Sage</option></select></label>
+<label><span data-t="注意力|Attention"></span><select id="attention"><option value="auto" data-t="自动|Auto"></option><option value="sdpa">PyTorch SDPA</option><option value="official">Flash / Sage</option><option value="cudnn">cuDNN BF16 · SM 12.0</option><option value="sage_triton">Sage Triton INT8 · SM 12.0</option></select></label>
 <label><span data-t="文本编码|Text encoder"></span><select id="text_device"><option value="auto" data-t="自动|Auto"></option><option value="cpu">CPU</option><option value="cuda">CUDA</option></select></label>
 <label><span data-t="主干权重|Backbone"></span><select id="precision" aria-describedby="precisionInfo"><option value="quantized">W4A8 / INT8</option><option value="bf16">BF16</option><option value="int6" data-t="INT6 混合 · 实验|INT6 mixed · beta"></option><option value="int4" data-t="INT4 混合 · 实验|INT4 mixed · beta"></option></select></label>
 <label><span data-t="计算设备|Device"></span><select id="gpu"><option value="0">GPU 0</option></select></label>

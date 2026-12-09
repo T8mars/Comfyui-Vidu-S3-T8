@@ -1,5 +1,6 @@
 """Bounded media output with the upstream origin marker and frame clock."""
 from __future__ import annotations
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 import os
 from pathlib import Path
 import subprocess
@@ -77,62 +78,107 @@ class OutputStream:
         except BaseException:
             self.errors.close()
             raise
+        self.pool = None
+        self.pending = None
+        self.scheduled = 0
         return self
+
+    def _write(self, images):
+        for image in images:
+            if self.previous is not None and not self.changed and not np.array_equal(self.previous, image):
+                self.changed = True
+            self.previous = image.copy() if not self.changed else None
+            self.process.stdin.write(memoryview(image))
+            self.count += 1
+        return images[-1] if self.preview else None
+
+    def _drain(self):
+        if self.pending is None:
+            return
+        while not self.pending.done():
+            self.check()
+            try:
+                self.pending.result(timeout=0.1)
+            except FutureTimeout:
+                continue
+        last = self.pending.result()
+        self.pending = None
+        if self.preview:
+            self.preview(last, self.count, self.expected)
 
     def __call__(self, frames):
         self.check()
         if tuple(frames.shape[1:]) != (3, self.height, self.width):
             raise ValueError(f"视频解码尺寸错误 {tuple(frames.shape)}")
-        frames = frames[:self.expected - self.count]
+        frames = frames[:self.expected - self.scheduled]
         if not len(frames):
             return
         if not frames.isfinite().all().item():
             raise ValueError("解码结果包含非有限数值")
         arr = frames.detach().float().clamp(-1, 1).add_(1).mul_(127.5).round_().byte().permute(0, 2, 3, 1).contiguous().cpu().numpy()
-        for image in arr:
-            self.check()
-            if self.previous is not None and not self.changed and not np.array_equal(self.previous, image):
-                self.changed = True
-            self.previous = image.copy() if not self.changed else None
-            self.process.stdin.write(image.tobytes())
-            self.count += 1
-        if self.preview:
-            self.preview(arr[-1], self.count, self.expected)
+        self.scheduled += len(arr)
+        self._drain()
+        if frames.is_cuda and getattr(self.job, "placement", "compat") != "compat":
+            if self.pool is None:
+                self.pool = ThreadPoolExecutor(max_workers=1)
+            self.pending = self.pool.submit(self._write, arr)
+        else:
+            last = self._write(arr)
+            if self.preview:
+                self.preview(last, self.count, self.expected)
 
     def __exit__(self, exc_type, exc, tb):
         try:
-            if exc_type and self.process.poll() is None:
+            if exc_type is None:
+                self._drain()
+            elif self.process.poll() is None:
                 self.process.kill()
+            if self.pool is not None:
+                self.pool.shutdown(wait=True)
+            self._finish(exc_type, exc)
+        finally:
+            # A failed preview, cancellation, or a broken encoder must also
+            # release a worker currently blocked on the stdin pipe.
+            if self.process.poll() is None:
+                self.process.kill()
+            if self.pool is not None:
+                self.pool.shutdown(wait=True)
             try:
                 self.process.stdin.close()
             except BrokenPipeError:
                 pass
-            deadline=time.monotonic()+60
-            try:
-                while True:
-                    if exc_type is None:
-                        self.check()
-                    try:
-                        rc=self.process.wait(timeout=.2)
-                        break
-                    except subprocess.TimeoutExpired:
-                        if time.monotonic()>=deadline:
-                            raise
-            except BaseException:
-                if self.process.poll() is None:
-                    self.process.kill()
-                self.process.wait()
-                raise
-            if rc and (exc_type is None or isinstance(exc, BrokenPipeError)):
-                self.errors.seek(0)
-                raise RuntimeError("视频编码失败 " + self.errors.read().decode("utf8", "replace")[-1000:])
-            if exc_type is None:
-                if self.count != self.expected:
-                    raise ValueError(f"应输出 {self.expected} 帧，实际 {self.count} 帧")
-                if self.count > 1 and not self.changed:
-                    raise ValueError("解码结果无时间变化")
-        finally:
+            self.process.wait()
             self.errors.close()
+
+    def _finish(self, exc_type, exc):
+        try:
+            self.process.stdin.close()
+        except BrokenPipeError:
+            pass
+        deadline=time.monotonic()+60
+        try:
+            while True:
+                if exc_type is None:
+                    self.check()
+                try:
+                    rc=self.process.wait(timeout=.2)
+                    break
+                except subprocess.TimeoutExpired:
+                    if time.monotonic()>=deadline:
+                        raise
+        except BaseException:
+            if self.process.poll() is None:
+                self.process.kill()
+            self.process.wait()
+            raise
+        if rc and (exc_type is None or isinstance(exc, BrokenPipeError)):
+            self.errors.seek(0)
+            raise RuntimeError("视频编码失败 " + self.errors.read().decode("utf8", "replace")[-1000:])
+        if exc_type is None:
+            if self.count != self.expected:
+                raise ValueError(f"应输出 {self.expected} 帧，实际 {self.count} 帧")
+            if self.count > 1 and not self.changed:
+                raise ValueError("解码结果无时间变化")
 
     def mux(self):
         self.check()

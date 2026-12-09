@@ -11,3 +11,7 @@ The quick start downloads the Wan VAE, T5Gemma and wav2vec2 weights from their u
 | Hosted Director models | S3-Director clients call configurable hosted models rather than bundling model weights. Use of hosted APIs is governed by the selected provider's terms and your configuration. [S3-Director configuration](configs/director/example.yaml) |
 
 If you distribute T5Gemma or a derivative covered by the Gemma terms, pass the applicable use restrictions to recipients as binding terms, notify them of those restrictions, provide the agreement and mark modified files. For distributions other than through a hosted service, also include the Notice file specified in section 3.1. The Gemma terms define when providing model functionality through a hosted service counts as distribution. [Distribution and required Notice (section 3.1)](https://gemma.ai/resources/terms/#31-distribution-and-redistribution) · [Use restrictions (section 3.2)](https://gemma.ai/resources/terms/#32-use-restrictions) · [Vidu S3 agreement, section V.4](LICENSE)
+
+### SageAttention
+
+The optional Triton INT8 attention path includes two kernels from [SageAttention](https://github.com/thu-ml/SageAttention/tree/eed55afe8c3213a2e32a7d6aec150fd79d6e49f5/sageattention/triton), copyright 2024 by the SageAttention team. See the [Apache 2.0 license](vidus3/engine/transformer/triton_ops/sage/LICENSE). The local quantizer defines padding lanes and handles all-zero blocks.

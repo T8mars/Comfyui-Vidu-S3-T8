@@ -406,7 +406,7 @@ class LiveHub:
             if self.allow_model and not self.busy and not self.sockets and not self.network and name in weights.MODELS:
                 options={"model":name}
                 choices={"resolution":PRESETS,"precision":("quantized","bf16","int6","int4"),
-                         "placement":("auto","resident","stream","compat"),"attention":("auto","sdpa","official"),
+                         "placement":("auto","resident","stream","compat"),"attention":("auto","sdpa","official","cudnn","sage_triton"),
                          "text_device":("auto","cpu","cuda")}
                 for key,allowed in choices.items():
                     if key in query and query[key][0] in allowed:

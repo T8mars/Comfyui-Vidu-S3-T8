@@ -17,6 +17,10 @@ This product is based on Vidu S3.
 
 复现“雨夜列车”时，选择数字人 Mini，分别载入 frames/train.png、audio/train.wav，把 prompts/train.txt 的内容粘贴到动作提示框。时长选 4.5 秒、分辨率选 512、种子填 213，预检后生成。课堂包内的工作流 JSON 供 ComfyUI 单独使用。
 
+## 0.3.1 注意力加速
+
+在「高级设置 → 注意力」中选择 cuDNN BF16 或 Sage Triton INT8。RTX 5090 Laptop 支持两者。前者保持 BF16 注意力，后者使用量化注意力和精修融合算子。建议搭配 Mini、自动显存策略和原量化精度。生成后的 JSON 包含实际算子和缓存命中信息。复现旧版镜头时请沿用原注意力设置。
+
 ## 0.3.0 加速与量化
 
 在离线创作的高级设置里选择「自动加速」。默认 Mini 使用 INT8，Pro 使用 W4A8。单卡 Mini 优先让视频分支留在显存里。遇到 CUDA 显存不足时，离线单卡自动改用逐层卸载重试一次。可用「兼容旧版」和同一随机种子做对照。

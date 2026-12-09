@@ -38,6 +38,12 @@ python -m pip install -r custom_nodes/Comfyui-Vidu-S3-T8/requirements.txt
 
 </details>
 
+## Single-GPU acceleration in 0.3.1
+
+In **Load Model → attention** or the desktop app's **Advanced settings → Attention**, choose `cudnn` for BF16 attention or `sage_triton` for quantized attention and fused refiner operations. These paths target BF16 head size 128 on SM 12.0 GPUs. Other shapes use PyTorch SDPA. Both options use the installed PyTorch and Triton runtime. Start with Mini, `auto` placement and `quantized` precision. Keep the original attention setting for same-seed comparisons.
+
+On Windows, offline single-GPU jobs in the new modes can prioritize audio weights and reuse image encodings and time-step parameters. Sage Triton can also prepare the refiner in the background when system RAM permits. GPU and host memory use depend on resolution, duration and input changes. The JSON beside each video records the actual attention implementation and cache hits.
+
 ## Acceleration and precision in 0.3.0
 
 Open Advanced settings in the app or the Load Model node in ComfyUI. Existing workflows keep their original precision. On SM 12.0 GPUs, seven common INT8 projection shapes use a tuned kernel with BF16 output. Other shapes and GPUs keep the standard kernel.

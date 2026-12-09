@@ -38,6 +38,12 @@ python -m pip install -r custom_nodes/Comfyui-Vidu-S3-T8/requirements.txt
 
 </details>
 
+## 0.3.1 单卡加速
+
+在 ComfyUI「加载模型 → attention」或桌面版「高级设置 → 注意力」中，选 `cudnn` 使用 BF16 注意力，选 `sage_triton` 使用量化注意力和精修融合算子。两种路径适用于 SM 12.0 显卡上头维度为 128 的 BF16 注意力，其他尺寸使用 PyTorch SDPA。直接使用已有的 PyTorch 和 Triton 运行时。建议搭配 Mini、`auto` 显存策略和 `quantized` 精度。需要同种子原版画面时，沿用原注意力设置。
+
+Windows 离线单卡在新模式下可以优先保留声音权重、复用首图编码和时间步参数。系统内存充足时，Sage Triton 还会在后台准备精修模型。实际显存和内存占用取决于分辨率、时长及输入变化。成片旁的 JSON 会记录实际使用的注意力算子和缓存命中情况。
+
 ## 0.3.0 加速与量化
 
 桌面版打开「高级设置」，ComfyUI 打开「加载模型」节点。已有工作流沿用原精度。在 SM 12.0 显卡上，7 种常见尺寸的 INT8 投影会自动启用针对 BF16 输出优化的算子。其他尺寸和显卡沿用通用算子。

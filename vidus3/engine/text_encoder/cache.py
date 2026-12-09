@@ -20,7 +20,7 @@ def signature(root, device):
     return str(root), tuple(state), str(device), "bf16", 4096
 
 
-class CaptionCache:
+class TensorCache:
     def __init__(self, limit=8, max_bytes=64 << 20):
         self.limit, self.max_bytes = limit, max_bytes
         self.lock = RLock()
@@ -52,7 +52,34 @@ class CaptionCache:
             self.size = 0
 
 
-offline = CaptionCache()
+CaptionCache = TensorCache
+offline = TensorCache()
+audio_features = TensorCache(limit=2, max_bytes=32 << 20)
+
+
+def file_identity(path):
+    path = Path(path).resolve()
+    stat = path.stat()
+    return str(path), stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
+
+
+def tensor_digest(samples):
+    import torch
+    view = samples.detach().cpu().contiguous()
+    raw = memoryview(view.view(torch.uint8).numpy()).cast("B")
+    return tuple(view.shape), str(view.dtype), sha256(raw).digest()
+
+
+def audio_key(samples, duration, *model_dirs):
+    state = []
+    for root in model_dirs:
+        root = Path(root)
+        files = [root] if root.is_file() else sorted(p for p in root.rglob("*") if p.is_file())
+        state.extend(file_identity(path) for path in files)
+    return duration, tensor_digest(samples), tuple(state)
+
+
+image_latents = TensorCache(limit=2, max_bytes=24 << 20)
 
 
 def encode_prompts(root, device, prompts, factory, policy, *, multi=False, cache=offline):

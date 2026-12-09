@@ -91,17 +91,21 @@ def _execute(job, timeline, components, check, progress, preview, rank=0, *, ret
     from .engine.apps import validate_transformers as stages
     from .engine.placement import Policy, running
     from .media import OutputStream
+    from contextlib import ExitStack
+    from .engine.apps.prefetch import RefinerPrefetch
     device = torch.device("cuda", rank if job.multi else job.gpu)
     started = time.monotonic()
     report = dict(rank=rank, stages=[], tensors=[], prompt_changes=[], debug=job.debug, torch=torch.__version__,
                   cuda=torch.version.cuda, gpu=torch.cuda.get_device_name(device))
     policy = Policy(job.placement, check, progress, job.attention, precision=job.precision, profile=report)
-    with torch.cuda.device(device), torch.inference_mode(), running(policy):
+    with torch.cuda.device(device), torch.inference_mode(), running(policy), ExitStack() as resources:
         if job.attention == "official":
             from .engine.transformer.modules.attention import validate_official
             validate_official(device, job.task)
         args = parameters(job, timeline, components, torch, device)
         report["text_device"] = args.text_device
+        if job.attention == "sage_triton" and not job.multi:
+            args.refiner_prefetch = resources.enter_context(RefinerPrefetch(args, device, stages.build_refiner))
         with stages.stage(report, "prepare_inputs"):
             data = stages.prepare_inputs(args, job.events) if rank == 0 else None
             if job.multi:

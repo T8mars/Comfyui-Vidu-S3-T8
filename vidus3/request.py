@@ -70,7 +70,7 @@ class Request:
             raise ValueError("未知模型或分辨率")
         if self.placement not in ("auto", "stream", "resident", "compat") or self.text_device not in ("cpu", "cuda", "auto"):
             raise ValueError("无效的设备策略")
-        if self.attention not in ("auto", "official", "sdpa") or self.precision not in ("quantized", "bf16", "int6", "int4"):
+        if self.attention not in ("auto", "official", "sdpa", "cudnn", "sage_triton") or self.precision not in ("quantized", "bf16", "int6", "int4"):
             raise ValueError("无效的注意力或权重格式")
         if self.precision in ("int6", "int4") and (self.variant != "mini" or self.multi):
             raise ValueError("实验混合精度 INT6 / INT4 仅支持单卡 Mini，Pro 请选原生 W4A8")

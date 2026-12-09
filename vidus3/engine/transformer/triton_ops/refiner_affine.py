@@ -49,6 +49,11 @@ def refiner_affine(
 
     Supply one [H] row, or a [2,H] table with a local integer [Tlocal] selector (0 or 1) shared across batches.
     """
+    from . import refiner_fused
+    if refiner_fused.enabled(x):
+        fused = refiner_fused.affine(x, modulation, residual, selector)
+        if fused is not None:
+            return fused
     out = torch.empty_like(x)
     batch, tokens, hidden = x.shape
     if not tokens or not hidden:

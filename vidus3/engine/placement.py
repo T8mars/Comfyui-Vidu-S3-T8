@@ -160,29 +160,83 @@ class StreamingBlocks(nn.ModuleList):
                     yield block
 
 
-def prioritize_video(blocks, device, budget, check):
-    """Maximize resident denoising weights first, then fill whole condition pairs."""
-    resident = 0
-    video = 0
+def load_resident(items, device, check, *, parallel=False):
+    """Copy immutable checkpoint tensors into their final parameter slots."""
+    def assign(table, key, tensor, data):
+        table[key] = nn.Parameter(data, requires_grad=False) if isinstance(tensor, nn.Parameter) else data
+
+    bulk = []
+    for table, key, t in items:
+        check()
+        source = getattr(t, "_vidu_source", None)
+        if parallel and source is not None and t.is_contiguous() and (1 << 20) <= t.nbytes <= (128 << 20):
+            bulk.append((table, key, t))
+        else:
+            assign(table, key, t, t.detach().to(device))
+    if not bulk:
+        return
+    from concurrent.futures import ThreadPoolExecutor
+    # Every worker owns one slot. Its previous DMA must finish before another
+    # read writes to that slot. No file handles survive placement.
+    width = max(t.nbytes for _, _, t in bulk)
+    slots = min(4, len(bulk), (256 << 20) // width)
+    try:
+        buffers = torch.empty((slots, width), dtype=torch.uint8, device="cpu", pin_memory=True)
+    except (torch.OutOfMemoryError, MemoryError):
+        load_resident(bulk, device, check)
+        return
+
+    def fill(i, previous):
+        if previous is not None:
+            previous.synchronize()
+        t = bulk[i][2]
+        filename, offset, identity = t._vidu_source
+        with open(filename, "rb", buffering=0) as stream:
+            st = os.fstat(stream.fileno())
+            if (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns) != identity:
+                raise RuntimeError("模型分片已变更，请重新加载")
+            stream.seek(offset)
+            if stream.readinto(memoryview(buffers[i % slots, :t.nbytes].numpy())) != t.nbytes:
+                raise EOFError("模型分片读取不完整")
+    stream = torch.cuda.current_stream(device)
+    with ThreadPoolExecutor(slots) as pool:
+        pending = [pool.submit(fill, i, None) for i in range(slots)]
+        try:
+            for i, (table, key, t) in enumerate(bulk):
+                check()
+                slot = i % slots
+                pending[slot].result()
+                src = buffers[slot, :t.nbytes].view(t.dtype).view(t.shape)
+                assign(table, key, t, src.to(device, non_blocking=True))
+                if i + slots < len(bulk):
+                    pending[slot] = pool.submit(fill, i + slots, stream.record_event())
+        finally:
+            stream.synchronize()
+
+
+def prioritize_video(blocks, device, budget, check, *, audio_first=False, parallel=False):
+    resident = video = 0
     initial = budget
-    for group in ("x", "ac"):
+    selected = []
+    for group in (("x", "a", "c") if audio_first else ("x", "ac")):
+        count = 0
         for block in blocks:
             check()
             items = [(table, key, t) for role, table, key, t in branch_tensors(block)
                      if role in group and t.device != device]
-            cost = sum(t.numel() * t.element_size() for _, _, t in items)
+            cost = sum(t.nbytes for _, _, t in items)
             if cost > budget:
                 break
-            for table, key, t in items:
-                d = t.detach().to(device)
-                table[key] = nn.Parameter(d, requires_grad=False) if isinstance(t, nn.Parameter) else d
+            selected.extend(items)
             budget -= cost
-            if group == "x":
-                video += 1
-            else:
-                resident += 1
-        if video < len(blocks):
+            count += 1
+        if group == "x":
+            video = count
+        if group in ("ac", "c"):
+            resident = count
+        if count != len(blocks):
             break
+    load_resident(selected, device, check, parallel=parallel)
     return resident, video, initial - budget
 
 
@@ -228,11 +282,21 @@ def place(model):
     mini = backbone and getattr(model, "gemm_backend", None) == "int8"
     avatar = getattr(model, "task", None) == "avatar"
     optimized = policy.mode != "compat"
+    # Offline Avatar reads audio every window. Its caption cache normally
+    # needs the caption branch only once. Keep the conservative budget for
+    # streamed, live, longer context, smaller devices and untested GPUs.
+    desktop_mini = (os.name == "nt" and policy.attention in ("sage_triton", "cudnn")
+                    and policy.mode == "auto" and not policy.live
+                    and getattr(model, "gemm_backend", None) == "int8"
+                    and policy.precision == "quantized")
+    tuned_avatar = (desktop_mini and mini and avatar and total >= 23 * 2**30
+                    and 0 < policy.window_tokens <= 20500
+                    and torch.cuda.get_device_capability(model.device) == (12, 0))
     if optimized and backbone and avatar:
         # A 19-frame 512 window costs ~7.2 GiB just in K/V. Account
         # separately for the new K/V, concatenation, references and WDDM.
         estimated_kv = policy.window_tokens * len(blocks) * 4096 * 2 * 2
-        overhead = (7.5 if mini else 8) + (4 if policy.live else 0)
+        overhead = (4.5 if tuned_avatar else 7.5 if mini else 8) + (4 if policy.live else 0)
         reserve = max(reserve, estimated_kv + int(overhead * 2**30))
     if optimized and not backbone and avatar and not policy.live:
         reserve = max(reserve, 8 * 2**30)
@@ -242,7 +306,8 @@ def place(model):
     if mini and optimized:
         if policy.mode == "stream":
             budget = 0
-        resident, video, used = prioritize_video(blocks, model.device, budget, policy.check)
+        resident, video, used = prioritize_video(
+            blocks, model.device, budget, policy.check, audio_first=tuned_avatar, parallel=desktop_mini)
     elif policy.mode != "stream":
         for size in sizes:
             if size > budget:
@@ -250,9 +315,14 @@ def place(model):
             budget -= size
             resident += 1
     if not (mini and optimized):
-        for i in range(resident):
-            policy.check()
-            blocks[i].to(device=model.device)
+        if desktop_mini:
+            items = [(table, key, t) for i in range(resident)
+                     for _, table, key, t in branch_tensors(blocks[i]) if t.device != model.device]
+            load_resident(items, model.device, policy.check, parallel=True)
+        else:
+            for i in range(resident):
+                policy.check()
+                blocks[i].to(device=model.device)
         video, used = resident, sum(sizes[:resident])
     if policy.profile is not None:
         policy.profile.setdefault("placement", []).append({

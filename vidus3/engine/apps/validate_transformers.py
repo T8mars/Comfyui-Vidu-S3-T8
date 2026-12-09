@@ -153,12 +153,30 @@ def prepare_inputs(args, avatar_reference_timeline: tuple[AvatarReferenceChange,
         if audio.shape[-1] < samples:
             raise ValueError("Avatar fixture must cover the requested duration without padding")
         audio = audio[..., :samples]
-        dac = DacAudioVAE.from_config({"path": str(root / "audio_vae"), "device": "cpu", "dtype": "fp32"})
-        speech = Wav2Vec2Encoder(str(args.wav2vec), device="cpu", dtype="bf16")
-        features = _build_avatar_audio(audio, args.duration, dac, speech, torch.device("cpu"))
-        dac.release()
-        speech.release()
-        audio_ref, speech_cond = features[:, :64], features[:, 64:]
+        # The decoded samples cover the exact interval fed to both encoders.
+        # Keep only immutable CPU features across offline requests.
+        from ..text_encoder.cache import audio_features, audio_key
+        policy = active.get()
+        use_cache = not multi and not policy.live and policy.mode != "compat"
+        key = audio_key(audio, args.duration, root / "audio_vae", args.wav2vec) if use_cache else None
+        pair = audio_features.get(key) if use_cache else None
+        if pair is None:
+            dac = DacAudioVAE.from_config({"path": str(root / "audio_vae"), "device": "cpu", "dtype": "fp32"})
+            try:
+                speech = Wav2Vec2Encoder(str(args.wav2vec), device="cpu", dtype="bf16")
+                try:
+                    features = _build_avatar_audio(audio, args.duration, dac, speech, torch.device("cpu"))
+                finally:
+                    speech.release()
+            finally:
+                dac.release()
+            audio_ref, speech_cond = features[:, :64], features[:, 64:]
+            if use_cache and audio_key(audio, args.duration, root / "audio_vae", args.wav2vec) == key:
+                audio_features.put(key, (audio_ref, speech_cond))
+        else:
+            audio_ref, speech_cond = pair
+            if policy.profile is not None:
+                policy.profile["audio_cache_hit"] = True
         audio_inputs = {"audio": audio, "audio_ref": audio_ref, "speech_cond": speech_cond}
         expected_frames = frames_for_duration(args.duration)
         inference_frames = expected_frames
@@ -178,6 +196,23 @@ def prepare_inputs(args, avatar_reference_timeline: tuple[AvatarReferenceChange,
 
 
 def encode_pixels(args, data: dict, device: torch.device, report: dict) -> None:
+    from ..text_encoder.cache import image_latents, file_identity, tensor_digest
+    image_key = None
+    policy = active.get()
+    if (args.task == "avatar" and not getattr(args, "multi", True) and not data["reference_pixels"]
+            and not policy.live and policy.attention in ("cudnn", "sage_triton")):
+        image_key = (file_identity(args.video_vae), str(device), torch.get_float32_matmul_precision(),
+                     torch.backends.cudnn.allow_tf32, torch.backends.cudnn.deterministic,
+                     tensor_digest(data["pixels"]), tensor_digest(data["hr_image"]))
+        cached = image_latents.get(image_key)
+        if cached is not None:
+            data["source_latent"], data["hr_reference"] = cached
+            data["reference_latents"] = {}
+            inspect_tensor(report, "initial_hr_reference", data["hr_reference"])
+            inspect_tensor(report, "source_latent", data["source_latent"])
+            del data["pixels"], data["hr_image"], data["reference_pixels"]
+            report["image_cache_hit"] = True
+            return
     vae = WVAEProcessor(str(args.video_vae),
                         encoder_only=True, parallel=getattr(args, "multi", True), dtype="bf16")
     vae.initialize()
@@ -204,6 +239,8 @@ def encode_pixels(args, data: dict, device: torch.device, report: dict) -> None:
         data["reference_latents"] = tuple(references)
     inspect_tensor(report, "source_latent", data["source_latent"])
     vae.release()
+    if image_key is not None and file_identity(args.video_vae) == image_key[0]:
+        image_latents.put(image_key, (data["source_latent"], data["hr_reference"]))
     del data["pixels"], data["hr_image"], data["reference_pixels"]
 
 
@@ -212,6 +249,8 @@ def generate_low_res(args, data: dict, device: torch.device, report: dict) -> li
                "device": device, "dtype": "bf16", "gemm_backend": args.backbone_gemm_backend}
     options["tp_group" if args.variant == "pro" else "cp_group"] = dist.group.WORLD if getattr(args, "multi", True) else None
     model = build_vidu_s3_model(options, task=args.task)
+    if getattr(args, "refiner_prefetch", None) is not None:
+        args.refiner_prefetch.start()
     caption = data["captions"][0]
     if args.task == "avatar":
         request = ViduS3AvatarBackboneRequest(
@@ -273,15 +312,21 @@ def generate_low_res(args, data: dict, device: torch.device, report: dict) -> li
     return results
 
 
+def build_refiner(args, device, *, defer_placement=False):
+    return build_vidu_s3_model({
+        "role": "refiner", "path": str(args.refiner), "gemm_backend": args.refiner_gemm_backend,
+        "device": device, "dtype": "bf16", "defer_placement": defer_placement,
+        "cp_group": dist.group.WORLD if getattr(args, "multi", True) else None,
+    }, task=args.task)
+
+
 def refine_decode(args, data: dict, low_res: list[torch.Tensor], device: torch.device, report: dict):
     vae = WVAEProcessor(str(args.video_vae), parallel=getattr(args, "multi", True),
                         use_light_decoder=True, studentPath=str(args.model_root / "lightvae/decoder.safetensors"),
                         pruning_rate=0.75, use_ema=True, decoder_only=False, dtype="bf16")
     vae.initialize()
-    model = build_vidu_s3_model({
-        "role": "refiner", "path": str(args.refiner), "gemm_backend": args.refiner_gemm_backend,
-        "device": device, "dtype": "bf16", "cp_group": dist.group.WORLD if getattr(args, "multi", True) else None,
-    }, task=args.task)
+    prefetch = getattr(args, "refiner_prefetch", None)
+    model = prefetch.take() if prefetch is not None else build_refiner(args, device)
     avatar = args.task == "avatar"
     windows = [torch.cat(low_res[:2], dim=2), *low_res[2:]] if avatar else low_res
     reference = data["hr_reference"] if avatar else None

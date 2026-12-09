@@ -160,15 +160,11 @@ class ViduS3DenseBackbone(nn.Module):
             unused_checkpoint_keys.update(
                 f"vidu_blocks.{index}.{name}" for index in range(depth) for name in audio_parameters
             )
+        from . import modulations
+        schedule = (*self.timesteps, self.i0_renoise_t) if self.i0_renoise_t else self.timesteps
+        modulation_key = modulations.key(self, schedule)
         load_weights(self, self.path, unused_checkpoint_keys=unused_checkpoint_keys)
-        with torch.no_grad(), torch.autocast("cpu", enabled=False):
-            schedule = (*self.timesteps, self.i0_renoise_t) if self.i0_renoise_t else self.timesteps
-            embeddings = tuple(self.timestep_embed(torch.tensor([time], dtype=self.dtype, device="cpu"))
-                               for time in schedule)
-            for block in self.vidu_blocks:
-                block.precompute_adaln(embeddings)
-            self.final_layer.precompute_adaln(embeddings)
-        self.timestep_embed = None
+        modulations.prepare(self, schedule, modulation_key)
         from ...placement import place
         policy = active.get()
         if policy.precision in ("int6", "int4"):

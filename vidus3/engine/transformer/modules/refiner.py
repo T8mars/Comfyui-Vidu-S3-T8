@@ -11,9 +11,20 @@ from ..parallel import gather_sequence, heads_to_sequence, sequence_counts, sequ
 from ..triton_ops.refiner_affine import refiner_affine
 from ..triton_ops.refiner_swiglu import refiner_swiglu
 from ..triton_ops.rope import apply_rotary
+from ..triton_ops import refiner_fused
+
 from .attention import sage_attention
 from .layers import GatedMLP
 from .quantized import Int8Linear
+
+
+def normalized_rotary(x, norm, phases):
+    if refiner_fused.enabled(x):
+        result = refiner_fused.rotary(x, norm, phases)
+        if result is not None:
+            return result
+    return apply_rotary(norm(x.float()), phases, output_dtype=x.dtype)
+
 
 class RMSNorm(nn.Module):
     def __init__(self, size: int, *, affine: bool = True):
@@ -98,8 +109,8 @@ class RefinerAttention(nn.Module):
         qkv = self.project_qkv(video, self.x_qkv, video_counts)
         q, k, v = qkv.permute(2, 1, 0, 3, 4).unbind(-2)
         # Refiner keeps Q/K normalization and rotation in FP32 until this cast.
-        q = apply_rotary(self.q_layernorm(q.float()), video_rope, output_dtype=q.dtype)
-        k = apply_rotary(self.k_layernorm(k.float()), video_rope, output_dtype=k.dtype)
+        q = normalized_rotary(q, self.q_layernorm, video_rope)
+        k = normalized_rotary(k, self.k_layernorm, video_rope)
         if audio is not None:
             audio_counts = sequence_counts(audio_rope.cos.shape[0], self.cp_group)
             aqkv = self.project_qkv(audio, self.a_qkv, audio_counts)
