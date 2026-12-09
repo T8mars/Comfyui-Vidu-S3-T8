@@ -6,6 +6,8 @@ import triton.language as tl
 from torch import Tensor
 from triton.language.extra.cuda import libdevice
 
+from ...placement import active
+
 
 @triton.jit
 def maximum_with_nan(left, right):
@@ -110,10 +112,62 @@ def weight_layout(weight: Tensor, weight_scale: Tensor, width: int, device: torc
     return n, groups
 
 
+# (rows, out_features, in_features, group_size) -> output tile width.
+# Only measured BF16 projections on SM 12.0 qualify. All offsets fit int32,
+# rows are multiples of 8 and the output width is a whole number of tiles.
+_SM120_TILES = {
+    (16512, 12288, 4096, 64): 128,
+    (16512, 4096, 10880, 64): 64,
+    (16512, 21760, 4096, 128): 64,
+    (16512, 4096, 4096, 64): 64,
+    (3096, 12288, 4096, 64): 64,
+    (3096, 21760, 4096, 128): 64,
+    (3096, 4096, 4096, 64): 64,
+}
+
+
+@triton.jit
+def _tiled_int8(
+    X, XS, W, WS, Y,
+    M: tl.constexpr, N: tl.constexpr, K: tl.constexpr,
+    GROUP_SIZE: tl.constexpr, BM: tl.constexpr, BN: tl.constexpr,
+):
+    # Group eight row tiles to reuse weights. The last group can be shorter.
+    pid = tl.program_id(0)
+    span = 8 * (N // BN)
+    first = (pid // span) * 8
+    count = tl.minimum(tl.cdiv(M, BM) - first, 8)
+    rows = (first + (pid % span) % count) * BM + tl.arange(0, BM)
+    cols = ((pid % span) // count) * BN + tl.arange(0, BN)
+    read_rows = tl.max_contiguous(tl.multiple_of(rows % M, 8), 8)
+    lanes = tl.arange(0, GROUP_SIZE)
+    acc = tl.full((BM, BN), 0.0, tl.float32)
+    for group in range(K // GROUP_SIZE):
+        k = group * GROUP_SIZE + lanes
+        a = tl.load(X + read_rows[:, None] * K + k[None, :])
+        b = tl.load(W + cols[None, :] * K + k[:, None])
+        dot = tl.dot(a, b, out_dtype=tl.int32)
+        # Transposed scales are contiguous across the tile for each group.
+        sa = tl.load(XS + group * M + read_rows)
+        sb = tl.load(WS + group * N + cols)
+        acc = tl.fma(dot.to(tl.float32), sa[:, None] * sb[None, :], acc)
+    tl.store(Y + rows[:, None] * N + cols[None, :], acc, rows[:, None] < M)
+
+
 def int8_matmul(quantized, scales, weight, weight_scale, output, *, bits=8):
     m, k = quantized.shape
     n, groups = weight_scale.shape
     group_size = k // groups
+    tile = _SM120_TILES.get((m, n, k, group_size)) if bits == 8 else None
+    if (tile and output.dtype == torch.bfloat16 and quantized.is_cuda
+            and active.get().mode != "compat"
+            and torch.cuda.get_device_capability(quantized.device) == (12, 0)):
+        _tiled_int8[(triton.cdiv(m, 128) * (n // tile),)](
+            quantized, scales.t().contiguous(), weight, weight_scale.t().contiguous(),
+            output, m, n, k, group_size, 128, tile,
+            num_warps=tile // 16, num_stages=3, enable_fp_fusion=False,
+        )
+        return
     block_k = max(32, triton.next_power_of_2(group_size))
     block_m, block_n, warps = 16, 64, 4
     if min(m, n) >= 128 and block_k <= 128:

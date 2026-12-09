@@ -1,6 +1,6 @@
 # Vidu S3 · ComfyUI 原生节点与 Windows 整合包
 
-**简体中文** · [English](README_EN.md)　｜　[下载 v0.2.1](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/tag/v0.2.1) · [模型](https://huggingface.co/t8star/Vidu-S3-Comfy) · [示例工作流](example_workflows) · [上游项目](https://github.com/shengshu-ai/Vidu-S3)
+**简体中文** · [English](README_EN.md)　｜　[下载 v0.3.0](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/tag/v0.3.0) · [模型](https://huggingface.co/t8star/Vidu-S3-Comfy) · [示例工作流](example_workflows) · [上游项目](https://github.com/shengshu-ai/Vidu-S3)
 
 用一张人像和一段语音生成数字人，或用文字和参考图编辑视频。**10 个原生节点、8 套内置工作流**，支持 Mini、Pro、动作时间轴和实时互动。ComfyUI 与 Windows 桌面版可独立运行，也可以共用模型目录。
 
@@ -21,8 +21,8 @@
 
 | 入口 | 安装与启动 |
 | --- | --- |
-| [ComfyUI 原生节点](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/ComfyUI-ViduS3-T8-v0.2.1.zip) | 在 Manager 搜索 [Vidu S3 · T8star-Aix](https://registry.comfy.org/nodes/comfyui-vidu-s3-t8)，核对发布者 `t8star`。也可解压到 `ComfyUI/custom_nodes/`，安装依赖后重启。 |
-| [Windows 独立整合包](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/Vidu-S3-Portable-Setup.zip) | 解压后双击 `Install-Vidu-S3.cmd`，安装完成后运行 `ViduS3.exe`。首次安装需联网下载运行时，后续可在设置中自动下载兼容更新。[桌面说明](https://github.com/T8mars/Comfyui-Vidu-S3-T8/blob/main/desktop/README.md) |
+| [ComfyUI 原生节点](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.0/ComfyUI-ViduS3-T8-v0.3.0.zip) | 在 Manager 搜索 [Vidu S3 · T8star-Aix](https://registry.comfy.org/nodes/comfyui-vidu-s3-t8)，核对发布者 `t8star`。也可解压到 `ComfyUI/custom_nodes/`，安装依赖后重启。 |
+| [Windows 独立整合包](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.0/Vidu-S3-Portable-Setup.zip) | 解压后双击 `Install-Vidu-S3.cmd`，安装完成后运行 `ViduS3.exe`。首次安装需联网下载运行时，后续可在设置中自动下载兼容更新。[桌面说明](https://github.com/T8mars/Comfyui-Vidu-S3-T8/blob/main/desktop/README.md) |
 
 两种安装包均不含模型。需要支持 BF16 的 NVIDIA 显卡、CUDA 版 PyTorch、匹配的 Triton 和 FFmpeg。建议首次试跑用 **Mini、384 档、3 秒**。显存紧张时用 `stream` 逐层卸载，并将文本编码器设为 `cpu`。
 
@@ -40,14 +40,14 @@ python -m pip install -r custom_nodes/Comfyui-Vidu-S3-T8/requirements.txt
 
 ## 0.3.0 加速与量化
 
-桌面版打开「高级设置」，ComfyUI 打开「加载模型」节点。已有工作流沿用原精度。上方 v0.2.1 的下载链接保留旧版安装包和教学素材。
+桌面版打开「高级设置」，ComfyUI 打开「加载模型」节点。已有工作流沿用原精度。在 SM 12.0 显卡上，7 种常见尺寸的 INT8 投影会自动启用针对 BF16 输出优化的算子。其他尺寸和显卡沿用通用算子。
 
 | 使用场景 | 建议设置 | 作用 |
 | --- | --- | --- |
 | 常规生成 | `auto` + `quantized` | Mini 用 INT8，Pro 用校准 W4A8。单卡 Mini 优先让视频层常驻。离线单卡遇到 CUDA 显存不足时自动用逐层加载重试一次。 |
 | 显存紧张 | `stream` + `cpu` 文本编码 | 逐层调入需要的权重。先从 384 档开始。 |
 | 实验性压缩 | 单卡 Mini 选 `int6` 或 `int4` | 每次加载时在内存中压缩中间层 MLP，保留注意力、首尾层和精修器精度。会增加准备时间，人物细节可能变化。 |
-| 同种子对照 | `compat` + `quantized` | 使用原分层策略，关闭新增的 Mini 条件缓存和 Pro 列投影复用。 |
+| 同种子对照 | `compat` + `quantized` | 使用原分层策略，关闭新增的 INT8 优化算子、Mini 条件缓存和 Pro 列投影复用。 |
 
 内置下载器只取锁定版本的 4 个文本编码分片，节省约 20.66 GiB。旧的 9 分片目录可继续使用。四款量化模型去重共约 244.64 GiB，单独使用 Avatar Mini 约 61.06 GiB。实验压缩复用 Mini INT8 下载，原始文件保持不变。
 

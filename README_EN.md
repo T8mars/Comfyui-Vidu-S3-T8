@@ -1,6 +1,6 @@
 # Vidu S3 · Native ComfyUI nodes and Windows app
 
-[简体中文](README.md) · **English**　|　[Download v0.2.1](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/tag/v0.2.1) · [Models](https://huggingface.co/t8star/Vidu-S3-Comfy) · [Workflows](example_workflows) · [Upstream project](https://github.com/shengshu-ai/Vidu-S3)
+[简体中文](README.md) · **English**　|　[Download v0.3.0](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/tag/v0.3.0) · [Models](https://huggingface.co/t8star/Vidu-S3-Comfy) · [Workflows](example_workflows) · [Upstream project](https://github.com/shengshu-ai/Vidu-S3)
 
 Animate a portrait with speech or edit video with text and reference images. **10 native nodes and 8 bundled workflows** cover Mini, Pro, timed prompts and live sessions. ComfyUI and the Windows app run independently and can share one model directory.
 
@@ -21,8 +21,8 @@ The four original clips were generated locally with Avatar Mini at 1376 × 768 a
 
 | Download | Setup |
 | --- | --- |
-| [Native ComfyUI nodes](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/ComfyUI-ViduS3-T8-v0.2.1.zip) | Search Manager for [Vidu S3 · T8star-Aix](https://registry.comfy.org/nodes/comfyui-vidu-s3-t8) by `t8star`. For manual setup, extract under `ComfyUI/custom_nodes/`, install dependencies and restart. |
-| [Standalone Windows app](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/Vidu-S3-Portable-Setup.zip) | Extract the ZIP, run `Install-Vidu-S3.cmd`, then launch `ViduS3.exe`. Setup downloads the runtime on first install. Settings supports automatic downloads for compatible updates. [Desktop guide in Chinese](https://github.com/T8mars/Comfyui-Vidu-S3-T8/blob/main/desktop/README.md) |
+| [Native ComfyUI nodes](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.0/ComfyUI-ViduS3-T8-v0.3.0.zip) | Search Manager for [Vidu S3 · T8star-Aix](https://registry.comfy.org/nodes/comfyui-vidu-s3-t8) by `t8star`. For manual setup, extract under `ComfyUI/custom_nodes/`, install dependencies and restart. |
+| [Standalone Windows app](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.0/Vidu-S3-Portable-Setup.zip) | Extract the ZIP, run `Install-Vidu-S3.cmd`, then launch `ViduS3.exe`. Setup downloads the runtime on first install. Settings supports automatic downloads for compatible updates. [Desktop guide in Chinese](https://github.com/T8mars/Comfyui-Vidu-S3-T8/blob/main/desktop/README.md) |
 
 Download weights separately. Use an NVIDIA GPU with BF16 support, CUDA PyTorch, compatible Triton and FFmpeg. Start with **Mini at 384 for 3 seconds**. If VRAM runs low, use `stream` placement and set the text encoder to `cpu`.
 
@@ -40,14 +40,14 @@ python -m pip install -r custom_nodes/Comfyui-Vidu-S3-T8/requirements.txt
 
 ## Acceleration and precision in 0.3.0
 
-Open Advanced settings in the app or the Load Model node in ComfyUI. Existing workflows keep their original precision. The v0.2.1 links above point to the previous installers and teaching assets.
+Open Advanced settings in the app or the Load Model node in ComfyUI. Existing workflows keep their original precision. On SM 12.0 GPUs, seven common INT8 projection shapes use a tuned kernel with BF16 output. Other shapes and GPUs keep the standard kernel.
 
 | Use case | Settings | Behavior |
 | --- | --- | --- |
 | Everyday generation | `auto` + `quantized` | Mini uses INT8 and Pro uses calibrated W4A8. Single-GPU Mini prioritizes video layers. Offline single-GPU jobs retry once with layer streaming after a CUDA out-of-memory error. |
 | Limited VRAM | `stream` + `cpu` text encoder | Load weights on demand. Start at 384. |
 | Experimental compression | `int6` or `int4` on single-GPU Mini | Repack intermediate MLPs in memory at each load. Attention, first and last blocks and the refiner keep their precision. Expect extra load time and possible changes to facial detail. |
-| Compare the same seed | `compat` + `quantized` | Use legacy placement and disable the new Mini condition cache and shared Pro column quantization. |
+| Compare the same seed | `compat` + `quantized` | Use legacy placement and disable the tuned INT8 kernel, Mini condition cache and shared Pro column quantization. |
 
 The built-in downloader uses four pinned text encoder shards, saving about 20.66 GiB. Existing nine-shard installations still work. The four quantized variants share about 244.64 GiB in total. Avatar Mini alone needs about 61.06 GiB. Both experimental modes reuse the original Mini INT8 download and leave it intact.
 
