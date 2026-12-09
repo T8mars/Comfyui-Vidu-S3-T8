@@ -206,10 +206,12 @@ def write_audio(audio, target):
 
 def write_video(video, target):
     if isinstance(video, InputImpl.VideoFromFile):
-        source = video.get_stream_source()
-        if isinstance(source,str) and Path(source).is_file():
-            start,duration = video.get_active_trim_window()
-            if start == 0 and not duration and not video.get_active_crop_rect():
+        get_trim = getattr(video, "get_active_trim_window", None)
+        get_crop = getattr(video, "get_active_crop_rect", None)
+        # Some hosts support cropping but only expose it through save_to().
+        if callable(get_trim) and callable(get_crop) and get_trim() == (0, 0) and not get_crop():
+            source = video.get_stream_source()
+            if isinstance(source, str) and Path(source).is_file():
                 return Path(source)
     video.save_to(str(target),format=Types.VideoContainer("mp4"),codec=Types.VideoCodec("h264"))
     return target
