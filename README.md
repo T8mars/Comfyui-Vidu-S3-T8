@@ -1,12 +1,12 @@
 # Vidu S3 · ComfyUI 原生节点与 Windows 整合包
 
-**简体中文** · [English](README_EN.md)　｜　[下载 v0.3.0](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/tag/v0.3.0) · [模型](https://huggingface.co/t8star/Vidu-S3-Comfy) · [示例工作流](example_workflows) · [上游项目](https://github.com/shengshu-ai/Vidu-S3)
+**简体中文** · [English](README_EN.md)　｜　[下载 v0.3.1](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/tag/v0.3.1) · [模型](https://huggingface.co/t8star/Vidu-S3-Comfy) · [示例工作流](example_workflows) · [上游项目](https://github.com/shengshu-ai/Vidu-S3)
 
 用一张人像和一段语音生成数字人，或用文字和参考图编辑视频。**10 个原生节点、8 套内置工作流**，支持 Mini、Pro、动作时间轴和实时互动。ComfyUI 与 Windows 桌面版可独立运行，也可以共用模型目录。
 
-[![《下一帧》四段数字人样片动态预览，点击下载 60 秒片头](https://raw.githubusercontent.com/T8mars/Comfyui-Vidu-S3-T8/main/docs/media/next-frame.webp)](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/Next-Frame.mp4)
+[![相同种子的列车镜头逐帧对照，点击播放完整教学](https://raw.githubusercontent.com/T8mars/Comfyui-Vidu-S3-T8/main/docs/media/speed-comparison.jpg)](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.1/Next-Frame-Class-031.mp4)
 
-**《下一帧》**　[60 秒片头 · 1080p](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/Next-Frame.mp4)　·　[20 秒首帧对照](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/Before-After.mp4)　·　[四套教学工作流与输入 · 10 MB](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/ComfyUI-Class.zip)　·　[完整教学包 · 658 MB](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/Next-Frame-T8star.zip)
+**《下一帧》加速教学 · 中文配音及字幕**　[完整教学 · 2:06](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.1/Next-Frame-Class-031.mp4) · [新版片头 · 1:00](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.1/Next-Frame-031.mp4) · [设置与实测 · 1:06](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.1/Speed-Lesson-031.mp4) · [同种子分屏 · 14 秒](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.1/Same-Seed-AB.mp4) · [原片、输入、六套工作流与字幕](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.1/Speed-Class-Materials.zip)
 
 四段原片均由 Avatar Mini 在本地生成，输出为 1376 × 768、24 fps。片头另加三维纸鹤、转场、配乐和字幕。点击场景名可下载带原声的独立 MP4。
 
@@ -17,12 +17,14 @@
 | [星空剧场](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/sky.mp4) | 眨眼与冷暖侧光 | 4.5 秒 | 3141 |
 | [放映室](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/end.mp4) | 停顿和收尾微笑 | 4.5 秒 | 1072 |
 
+[初版四套工作流与输入](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.2.1/ComfyUI-Class.zip)
+
 ## 选择运行方式
 
 | 入口 | 安装与启动 |
 | --- | --- |
-| [ComfyUI 原生节点](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.0/ComfyUI-ViduS3-T8-v0.3.0.zip) | 在 Manager 搜索 [Vidu S3 · T8star-Aix](https://registry.comfy.org/nodes/comfyui-vidu-s3-t8)，核对发布者 `t8star`。也可解压到 `ComfyUI/custom_nodes/`，安装依赖后重启。 |
-| [Windows 独立整合包](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.0/Vidu-S3-Portable-Setup.zip) | 解压后双击 `Install-Vidu-S3.cmd`，安装完成后运行 `ViduS3.exe`。首次安装需联网下载运行时，后续可在设置中自动下载兼容更新。[桌面说明](https://github.com/T8mars/Comfyui-Vidu-S3-T8/blob/main/desktop/README.md) |
+| [ComfyUI 原生节点](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.1/ComfyUI-ViduS3-T8-v0.3.1.zip) | 在 Manager 搜索 [Vidu S3 · T8star-Aix](https://registry.comfy.org/nodes/comfyui-vidu-s3-t8)，核对发布者 `t8star`。也可解压到 `ComfyUI/custom_nodes/`，安装依赖后重启。 |
+| [Windows 独立整合包](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.1/Vidu-S3-Portable-Setup.zip) | 解压后双击 `Install-Vidu-S3.cmd`，安装完成后运行 `ViduS3.exe`。首次安装需联网下载运行时，后续可在设置中自动下载兼容更新。[桌面说明](https://github.com/T8mars/Comfyui-Vidu-S3-T8/blob/main/desktop/README.md) |
 
 两种安装包均不含模型。需要支持 BF16 的 NVIDIA 显卡、CUDA 版 PyTorch、匹配的 Triton 和 FFmpeg。建议首次试跑用 **Mini、384 档、3 秒**。显存紧张时用 `stream` 逐层卸载，并将文本编码器设为 `cpu`。
 
@@ -42,7 +44,14 @@ python -m pip install -r custom_nodes/Comfyui-Vidu-S3-T8/requirements.txt
 
 在 ComfyUI「加载模型 → attention」或桌面版「高级设置 → 注意力」中，选 `cudnn` 使用 BF16 注意力，选 `sage_triton` 使用量化注意力和精修融合算子。两种路径适用于 SM 12.0 显卡上头维度为 128 的 BF16 注意力，其他尺寸使用 PyTorch SDPA。直接使用已有的 PyTorch 和 Triton 运行时。建议搭配 Mini、`auto` 显存策略和 `quantized` 精度。需要同种子原版画面时，沿用原注意力设置。
 
-Windows 离线单卡在新模式下可以优先保留声音权重、复用首图编码和时间步参数。系统内存充足时，Sage Triton 还会在后台准备精修模型。实际显存和内存占用取决于分辨率、时长及输入变化。成片旁的 JSON 会记录实际使用的注意力算子和缓存命中情况。
+**已有 v0.3.0 权重可以直接复用。** v0.3.1 更新了加载逻辑和注意力算子。首次安装数字人 Mini，按精简文本编码器清单下载约需 61.06 GiB。[四款模型的文件清单](https://huggingface.co/t8star/Vidu-S3-Comfy/tree/main/manifests/v0.3.1)
+
+| 生成到 MP4 可用 | v0.3.0 默认 | v0.3.1 默认 | cuDNN BF16 | Sage Triton INT8 |
+| --- | ---: | ---: | ---: | ---: |
+| 首条 | 154.87 秒 | 143.07 秒 | 115.78 秒 | 103.76 秒 |
+| 同进程同素材，换种子 | 118.01 秒 | 104.44 秒 | 62.84 秒 | 55.71 秒 |
+
+RTX 5090 Laptop 24 GB，Avatar Mini，512 档，4.5 秒输入，保留原采样与精修。每格为一次完整生成，已有文件和编译缓存。Sage Triton 首条提速 1.49 倍，续跑 2.12 倍。图片、声音、提示和种子全部更换后耗时 83.96 秒。默认模式的两个成片分别复现旧版 MP4 哈希，加速模式会改变部分表情细节。[桌面加速设置截图](https://raw.githubusercontent.com/T8mars/Comfyui-Vidu-S3-T8/main/docs/media/speed-settings.jpg)
 
 ## 0.3.0 加速与量化
 
