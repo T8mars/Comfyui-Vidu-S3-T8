@@ -248,8 +248,16 @@ def place(model):
         model.device = torch.device("cuda", torch.cuda.current_device())
     # Triton on Windows may reject CUDA-graph pointers allocated by the
     # ComfyUI async pool. Never change the host allocator to work around it.
+    # SageAttention's CUDA extension is also unsafe under non-default stream /
+    # CUDA-graph capture (produces NaNs on fully resident Linux SM 12.0 GPUs).
+    uses_cuda_sage = (
+        policy.attention in ("auto", "official")
+        and model.device.type == "cuda"
+        and torch.cuda.get_device_capability(model.device) in ((8, 9), (9, 0), (12, 0), (12, 1))
+    )
     model.capture_graphs = (model.device.type == "cuda" and os.name != "nt"
-                            and torch.cuda.get_allocator_backend() == "native")
+                            and torch.cuda.get_allocator_backend() == "native"
+                            and not uses_cuda_sage)
     backbone = hasattr(model, "window_chunks") or hasattr(model, "cache_frames")
     if policy.mode == "resident" or model.device.type != "cuda" or getattr(model, "tp_group", None) is not None or getattr(model, "cp_group", None) is not None:
         model.to(device=model.device)
