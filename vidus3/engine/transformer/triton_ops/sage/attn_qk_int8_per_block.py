@@ -14,7 +14,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
-# Vidu S3 modification: define masked tail lanes for Q, K and V.
+# Vidu S3 modifications: define masked tail lanes and allow Ada pipeline tuning.
 import torch, math
 import triton
 import triton.language as tl
@@ -128,7 +128,7 @@ def _attn_fwd(Q, K, V, Q_scale, K_scale, Out, mask, Lse,
         l_i = tl.log2(l_i) + m_i
         tl.store(lse_ptrs, l_i, mask = (offs_m < qo_len))
 
-def forward(q, k, v, q_scale, k_scale, tensor_layout="HND", attn_mask=None, output_dtype=torch.float16, return_lse=False):
+def forward(q, k, v, q_scale, k_scale, tensor_layout="HND", attn_mask=None, output_dtype=torch.float16, return_lse=False, *, num_stages=None):
     BLOCK_M = 128
     BLOCK_N = 64
     stage = 1
@@ -180,6 +180,6 @@ def forward(q, k, v, q_scale, k_scale, tensor_layout="HND", attn_mask=None, outp
         BLOCK_M=BLOCK_M, BLOCK_N=BLOCK_N, HEAD_DIM=HEAD_DIM_K,
         STAGE=stage, RETURN_LSE=return_lse,
         num_warps=4 if head_dim == 64 else 8,
-        num_stages=3 if head_dim == 64 else 4)
+        num_stages=num_stages if num_stages is not None else (3 if head_dim == 64 else 4))
 
     return o, lse

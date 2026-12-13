@@ -32,6 +32,12 @@ def _record(name):
         calls[name] = calls.get(name, 0) + 1
 
 
+def _supports_acceleration(mode, capability):
+    if mode == "sage_triton":
+        return capability in ((8, 9), (12, 0))
+    return mode == "cudnn" and capability == (12, 0)
+
+
 def _accelerated(q, k, v, mode, layout, causal=False):
     """Use per-call kernels without changing the ComfyUI host's SDPA preferences."""
     q, k, v = (t.transpose(1, 2) if layout == "NHD" else t for t in (q, k, v))
@@ -45,14 +51,24 @@ def _accelerated(q, k, v, mode, layout, causal=False):
             and q.size(-1) == k.size(-1) == 128 and min(q.size(2), k.size(2)) >= 256
             and all(t.dtype == torch.bfloat16 and t.device == q.device and t.stride(-1) == 1
                     and sum((s - 1) * d for s, d in zip(t.shape, t.stride())) < 2**31
-                    for t in (q, k, v)) and torch.cuda.get_device_capability(q.device) == (12, 0)):
+                    for t in (q, k, v))
+            and _supports_acceleration(mode, capability := torch.cuda.get_device_capability(q.device))):
         with torch.cuda.device(q.device):
             if mode == "sage_triton":
                 from ..triton_ops.sage.quant_per_block import per_block_int8
                 from ..triton_ops.sage.attn_qk_int8_per_block import forward
-                qi, qs, ki, ks = per_block_int8(q, k, km=k.mean(dim=2, keepdim=True))
-                result = forward(qi, ki, v.to(torch.float16), qs, ks, output_dtype=q.dtype)[0]
-                _record("sage_triton")
+                from triton.runtime.errors import OutOfResources
+                try:
+                    # Keep the shared-memory footprint below Ada's per-block limit.
+                    qi, qs, ki, ks = per_block_int8(q, k, km=k.mean(dim=2, keepdim=True))
+                    result = forward(qi, ki, v.to(torch.float16), qs, ks, output_dtype=q.dtype,
+                                     num_stages=3 if capability == (8, 9) else 4)[0]
+                except OutOfResources:
+                    profile = active.get().profile
+                    if profile is not None:
+                        profile["sage_triton_fallback"] = "triton_out_of_resources"
+                else:
+                    _record("sage_triton")
             elif hasattr(torch.ops.aten, "_scaled_dot_product_cudnn_attention"):
                 # Older CUDA/cuDNN builds may have the operator but lack a
                 # kernel for a particular stride pattern. Preserve their SDPA path.

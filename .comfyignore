@@ -23,4 +23,5 @@ userdata/
 安装依赖.cmd
 desktop/
 docs/media/
+docs/workflows/
 tests/

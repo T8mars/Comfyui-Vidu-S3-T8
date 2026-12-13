@@ -21,6 +21,7 @@ const jobActions=new Set()
 let historyIntent=0, downloadIntent=0
 let leavingLive=false, openingLive=false, needsLiveIdle=false, stoppingJob=null
 const avatar=()=>task==='avatar'
+const shortMotion=t('看着镜头自然说话，偶尔眨眼，结尾微笑。','Look at the camera, speak naturally, blink occasionally and finish with a smile.')
 const model=()=>task+'-'+$('variant').value
 const values=()=>Object.fromEntries(opts.map(k=>[k,$(k).type==='checkbox'?$(k).checked:$(k).value]))
 const draft=()=>({...values(),media,events,segments})
@@ -110,8 +111,17 @@ function restore(d){
   currentResult=null;previewed='';$('info').textContent=''
   $('duration').min=avatar()?'1':'0.01';$('duration').step=avatar()?'.5':'any';$('duration').placeholder=t('完整视频','Full video')
   $('promptTitle').innerHTML=icon('text-align-start')+(avatar()?t('动作提示词','Motion prompt'):t('编辑提示词','Edit prompt'))
-  $('prompt').placeholder=avatar()?t('描述人物的表情、动作和镜头变化…','Describe expressions, movement and camera direction…'):t('例如，将人物换成 <Image1>，背景替换为 <Image2>…','Replace the person with <Image1> and the background with <Image2>…')
-  $('promptHelp').textContent=avatar()?t('支持纯文本或分段 JSON','Plain text or timeline JSON'):t('按顺序引用 <Image1> 和 <Image2>','Reference <Image1> and <Image2> in order')
+  $('prompt').placeholder=avatar()?shortMotion:t('例如，将人物换成 <Image1>，背景替换为 <Image2>…','Replace the person with <Image1> and the background with <Image2>…')
+  const help=$('promptHelp')
+  help.classList.toggle('right',avatar())
+  if(avatar()){
+    help.innerHTML='<span>'+t('一句话即可，也可按时间分段','Plain text or timed segments')+'</span><button class="quiet" id="shortMotion">'+t('填入一句话示例','Use a short prompt')+'</button>'
+    $('shortMotion').onclick=()=>{
+      if(!segments&&$('prompt').value===shortMotion)return
+      applyPrompt(shortMotion)
+      toast(t('已填入示例，可点撤销恢复原提示词','Short prompt applied. Undo restores the previous prompt.'))
+    }
+  }else help.textContent=t('按顺序引用 <Image1> 和 <Image2>','Reference <Image1> and <Image2> in order')
   all('[data-task]').forEach(b=>{
     const chosen=b.dataset.task===task
     b.classList.toggle('on',chosen);b.setAttribute('aria-pressed',String(chosen))
@@ -141,7 +151,10 @@ async function sample(){
   const initial=json([task,draft()])
   const p=await api('example/'+model())
   if(initial!==json([task,draft()])||mode!=='offline'||page!=='create')return
-  const apply=()=>{usePayload({...values(),...p});toast(t('已载入官方素材和 3 秒提示示例','Official example loaded for 3 seconds'))}
+  const apply=()=>{
+    usePayload({...values(),...p})
+    toast(avatar()?t('已载入官方分段示例，当前只用前 3 秒。可改用一句话描述动作。','Only the first 3 seconds of the sample script are used. You can also describe the motion in one sentence.'):t('已载入 3 秒编辑示例','Loaded a 3-second editing example'))
+  }
   if(Object.values(media).some(Boolean)||$('prompt').value||events.length)confirmAction(t('载入示例','Load example'),t('将替换当前素材和提示词，可以撤销。','The example will replace this draft. You can undo it.'),t('载入','Load'),apply)
   else apply()
 }
@@ -217,32 +230,94 @@ function renderMedia(){
       if($('fit'))$('fit').onclick=()=>{before();$('duration').value=audioMax;$('info').textContent='';timeline();save()}
     }
     audio.ontimeupdate=()=>{if($('scrub'))$('scrub').value=audio.currentTime}
+    audio.onplay=()=>{
+      if($('audio')!==audio)return
+      $('stage').querySelector('video')?.pause()
+      listenLabel()
+    }
+    audio.onpause=audio.onended=listenLabel
   }
 }
 function count(){$('promptCount').textContent=$('prompt').value.length.toLocaleString()}
 function empty(title,subtitle,action=''){
   return '<div class="empty">'+icon('clapperboard')+'<strong>'+esc(title)+'</strong><span>'+esc(subtitle)+'</span>'+action+'</div>'
 }
-function viewer(){
+function listenLabel(){
+  const audio=$('audio'),button=$('listenAudio')
+  if(!audio||!button)return
+  button.innerHTML=audio.paused?icon('play')+t('试听驱动音频','Listen to audio'):icon('audio-lines')+t('暂停试听','Pause audio')
+}
+function previewTitle(title,tag){
+  document.querySelector('#viewer h2').innerHTML=icon('monitor-play')+esc(title)
+  $('viewType').textContent=tag
+}
+function viewer(showInput=false){
+  previewed=''
   const stage=$('stage'),source=avatar()?media.image:media.video
-  let html='',actions='',tag=t('待输入','Empty')
-  if(currentResult){
-    tag=t('成片','Result');html='<video playsinline controls src="/api/result/'+currentResult+'/video"></video>'
-    actions=(source?'<button class="quiet" id="showSource">'+t('查看原始素材','View input')+'</button>':'')+(!avatar()&&source?'<button id="pair" class="quiet">'+t('并排对比','Side by side')+'</button><button id="wipe" class="quiet">'+t('滑动对比','Wipe')+'</button>':'')+'<button class="quiet" data-path="outputs">'+icon('folder-open')+t('输出目录','Outputs')+'</button>'
+  const result=currentResult&&!showInput
+  let html='',actions=''
+  if(result){
+    previewTitle(t('成片预览','Video preview'),t('成片','Result'))
+    html='<video playsinline controls preload="metadata" src="/api/result/'+currentResult+'/video"></video>'
   }else if(source){
-    tag=avatar()?t('首帧','First frame'):t('原片','Original')
-    html=avatar()?'<img src="'+url(source)+'" alt="">':'<video controls playsinline src="'+url(source)+'"></video>'
-  }else html=empty(t('在这里预览视频','Video preview'),avatar()?t('拖入首帧和音频，或从官方示例开始','Drop a portrait and audio or try an example'):t('拖入一段视频，或从官方示例开始','Drop a video or try an example'),'<button id="try">'+icon('play')+t('试用示例','Try example')+'</button>')
-  stage.innerHTML=html;$('viewType').textContent=tag;$('viewActions').innerHTML=actions||'<span class="fine">'+(avatar()?t('数字人 · 含音轨','Avatar · Audio'):($('keep_audio').checked?t('视频编辑 · 保留原声','Editing · Original audio'):t('视频编辑 · 默认静音','Editing · Muted')))+'</span><span class="fine">MP4　·　24 FPS</span>'
-  if($('try'))$('try').onclick=sample
-  if($('showSource'))$('showSource').onclick=()=>{
-    if(!source)return
-    stage.innerHTML=avatar()?'<img src="'+url(source)+'" alt="">':'<video controls playsinline src="'+url(source)+'"></video>'
-    $('viewType').textContent=avatar()?t('首帧','First frame'):t('原片','Original')
-    $('showSource').textContent=t('返回成片','Back to result')
-    $('showSource').onclick=viewer
+    if(avatar()){
+      previewTitle(t('首帧预览','First frame'),t('静态图片','Still image'))
+      html='<img src="'+url(source)+'" alt="'+t('人物首帧','Portrait')+'">'
+      if(!currentResult)actions='<span class="fine">'+(media.audio?t('生成完成后，可在这里播放视频。','Play the video here once generation finishes.'):t('添加驱动音频后即可生成视频。','Add speech audio to generate a video.'))+'</span>'
+      if(media.audio)actions+='<button class="quiet" id="listenAudio"></button>'
+    }else{
+      previewTitle(t('原片预览','Source video'),t('原片','Original'))
+      html='<video controls playsinline src="'+url(source)+'"></video>'
+      if(!currentResult)actions='<span class="fine">'+($('keep_audio').checked?t('视频编辑 · 保留原声','Editing · Original audio'):t('视频编辑 · 默认静音','Editing · Muted'))+'</span><span class="fine">MP4　·　24 FPS</span>'
+    }
+  }else{
+    previewTitle(t('素材预览','Input preview'),t('待输入','Empty'))
+    html=empty(t('在这里预览素材','Preview your inputs'),avatar()?t('拖入首帧和音频，或从官方示例开始','Drop a portrait and audio or try an example'):t('拖入一段视频，或从官方示例开始','Drop a video or try an example'),'<button id="try">'+icon('play')+t('试用示例','Try example')+'</button>')
   }
+  if(currentResult){
+    if(source)actions+='<button class="quiet" id="showSource">'+(showInput?t('返回成片','Back to result'):avatar()?t('查看首帧','View first frame'):t('查看原始素材','View input'))+'</button>'
+    if(!avatar()&&source)actions+='<button id="pair" class="quiet">'+t('并排对比','Side by side')+'</button><button id="wipe" class="quiet">'+t('滑动对比','Wipe')+'</button>'
+    actions+='<button class="quiet" data-path="outputs">'+icon('folder-open')+t('输出目录','Outputs')+'</button>'
+  }
+  stage.innerHTML=html;$('viewActions').innerHTML=actions
+  if($('try'))$('try').onclick=sample
+  if($('listenAudio')){
+    listenLabel()
+    $('listenAudio').onclick=async()=>{
+      const audio=$('audio')
+      if(!audio)return
+      if(!audio.paused)return audio.pause()
+      try{await audio.play()}catch(e){if(e.name!=='AbortError')toast(t('音频无法播放，请检查驱动音频','Could not play the audio. Check your audio file.'))}
+    }
+  }
+  const player=stage.querySelector('video')
+  if(player){
+    player.onplay=()=>$('audio')?.pause()
+    player.onerror=()=>{
+      if(!stage.contains(player)||$('retryPreview'))return
+      $('viewActions').insertAdjacentHTML('afterbegin','<span class="warn">'+t('视频加载失败','Video failed to load')+'</span><button class="quiet" id="retryPreview">'+t('重新加载','Retry')+'</button>')
+      $('retryPreview').onclick=()=>viewer(showInput)
+    }
+  }
+  if($('showSource'))$('showSource').onclick=()=>viewer(!showInput)
   if($('pair')){$('pair').onclick=()=>compare(false);$('wipe').onclick=()=>compare(true)}
+}
+function previewJob(job){
+  const key=job.id+'-'+(job.frame||0)
+  const tag=job.status==='queued'&&state.paused?labels.paused:labels[job.status]
+  if(previewed!==key){
+    if(job.frame){
+      $('stage').innerHTML='<img alt="'+t('生成中的画面','Frame in progress')+'" src="/api/result/'+job.id+'/preview?v='+job.frame+'">'
+      $('viewActions').innerHTML='<span class="fine">'+t('当前为生成中的静态画面，完成后可播放视频。','This is a still frame. The video will be playable when ready.')+'</span>'
+      previewTitle(t('生成预览','Frame preview'),tag)
+    }else{
+      if(previewed)viewer()
+      const hint=$('viewActions').querySelector('.fine')
+      if(hint)hint.textContent=t('任务完成后会自动显示播放器。','The player will appear when the job finishes.')
+    }
+    previewed=key
+  }
+  $('viewType').textContent=tag
 }
 function compare(wipe){
   const videos='<video id="before" muted playsinline src="'+url(media.video)+'"></video><video id="after" '+(wipe?'':'controls')+' playsinline src="/api/result/'+currentResult+'/video"></video>'
@@ -283,7 +358,13 @@ function compare(wipe){
   b.onwaiting=()=>a.pause();b.onplaying=align
   b.onseeked=b.ontimeupdate=align
   b.onratechange=()=>a.playbackRate=b.playbackRate
-  $('viewType').textContent=t('原片 / 成片','Before / After')
+  previewTitle(t('视频对比','Video comparison'),t('原片 / 成片','Before / After'))
+  $('showSource').textContent=t('返回成片','Back to result')
+  $('showSource').onclick=()=>viewer()
+}
+function applyPrompt(text){
+  before();segments=null;$('prompt').value=text
+  timeline();sync()
 }
 function templates(){
   const list=avatar()?[
@@ -296,7 +377,7 @@ function templates(){
     ['主体与环境','Subject and setting','Use <Image1> as the subject and <Image2> as the background. Preserve motion and framing throughout the clip.']
   ]
   dialog(t('提示模板','Templates'),list.map(([zh,english,p],i)=>'<button class="template" data-template="'+i+'"><strong>'+t(zh,english)+'</strong><br>'+esc(p)+'</button>').join(''))
-  all('[data-template]').forEach(b=>b.onclick=()=>{before();$('prompt').value=list[b.dataset.template][2];segments=null;timeline();count();save();$('modal').close()})
+  all('[data-template]').forEach(b=>b.onclick=()=>{applyPrompt(list[b.dataset.template][2]);$('modal').close()})
 }
 function sync(){
   if(segments)$('prompt').value=json(segments)
@@ -553,7 +634,7 @@ async function action(run){
   const request=structuredClone(payload())
   try{
     if(!await check(request))return
-    if(!run)return toast($('info').textContent)
+    if(!run)return toast(t('预检通过，未提交生成任务。','Inputs checked. No job submitted. ')+$('info').textContent)
     const details=await api('system?precision='+request.precision)
     if(!currentRequest(request))return
     if(!details.models.find(m=>m.model===request.model)?.ready){
@@ -563,6 +644,7 @@ async function action(run){
     if(!details.system.gpus?.length||details.system.missing?.length)return navigate('settings')
     const result=await post('jobs',request)
     lastJob={id:result.id,request};selected=result.id
+    if(currentRequest(request)&&(currentResult||previewed)){currentResult=null;viewer()}
     toast(t('已加入任务队列','Added to queue'));await poll()
   }catch(e){
     if(!currentRequest(request))return
@@ -582,7 +664,7 @@ async function openJob(id,review=false){
   const data=await api('jobs/'+id)
   if(page!=='jobs'||intent!==historyIntent||selected!==id)return
   usePayload(data.payload)
-  if(review){currentResult=id;viewer()}
+  if(review){lastJob=null;currentResult=id;viewer()}
 }
 function renderJobs(force=false){
   const kind=$('filter').value
@@ -644,11 +726,9 @@ async function pollOnce(){
     const job=state.jobs.find(j=>j.id===lastJob?.id)
     if(job&&page==='create'&&currentRequest(lastJob.request)){
       if(job.available){lastJob=null;currentResult=job.id;viewer();toast(t('成片已保存','Video saved'))}
-      else if(job.status==='running'&&job.frame&&previewed!==job.id+job.frame){
-        previewed=job.id+job.frame;$('viewType').textContent=t('生成中','Generating')
-        $('stage').innerHTML='<img alt="" src="/api/result/'+job.id+'/preview?v='+job.frame+'">'
-      }else if(!active(job)){lastJob=null;viewer();toast(job.error||labels[j.status],8000)}
-    }
+      else if(active(job))previewJob(job)
+      else{lastJob=null;viewer();toast(job.error||(job.status==='done'?t('未找到成片，请检查输出目录','Video missing. Check the output folder.'):labels[job.status]||job.status),8000)}
+    }else if(previewed&&page==='create'&&mode==='offline')viewer()
     dock()
   }catch(e){$('statusTitle').textContent=t('正在重新连接','Reconnecting');$('statusText').textContent=e.message}
 }

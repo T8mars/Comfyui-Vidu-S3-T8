@@ -195,16 +195,34 @@ def prepare_inputs(args, avatar_reference_timeline: tuple[AvatarReferenceChange,
             "inference_frames": inference_frames, "avatar_reference_timeline": avatar_reference_timeline, **audio_inputs}
 
 
+def _image_precision():
+    """Read effective operator settings without touching the host's legacy TF32 API."""
+    try:
+        matmul = torch.backends.cuda.matmul.fp32_precision
+        conv = torch.backends.cudnn.conv.fp32_precision
+        deterministic = torch.backends.cudnn.deterministic
+    except (AttributeError, RuntimeError, TypeError, ValueError):
+        # Older torch builds and hosts with incompatible settings can still encode.
+        return None
+    if not isinstance(matmul, str) or not isinstance(conv, str):
+        return None
+    return matmul, conv, deterministic
+
+
 def encode_pixels(args, data: dict, device: torch.device, report: dict) -> None:
     from ..text_encoder.cache import image_latents, file_identity, tensor_digest
     image_key = None
     policy = active.get()
     if (args.task == "avatar" and not getattr(args, "multi", True) and not data["reference_pixels"]
             and not policy.live and policy.attention in ("cudnn", "sage_triton")):
-        image_key = (file_identity(args.video_vae), str(device), torch.get_float32_matmul_precision(),
-                     torch.backends.cudnn.allow_tf32, torch.backends.cudnn.deterministic,
-                     tensor_digest(data["pixels"]), tensor_digest(data["hr_image"]))
-        cached = image_latents.get(image_key)
+        precision = _image_precision()
+        cached = None
+        if precision is None:
+            report["image_cache_skipped"] = "precision_unavailable"
+        else:
+            image_key = (file_identity(args.video_vae), str(device), precision,
+                         tensor_digest(data["pixels"]), tensor_digest(data["hr_image"]))
+            cached = image_latents.get(image_key)
         if cached is not None:
             data["source_latent"], data["hr_reference"] = cached
             data["reference_latents"] = {}
@@ -239,7 +257,7 @@ def encode_pixels(args, data: dict, device: torch.device, report: dict) -> None:
         data["reference_latents"] = tuple(references)
     inspect_tensor(report, "source_latent", data["source_latent"])
     vae.release()
-    if image_key is not None and file_identity(args.video_vae) == image_key[0]:
+    if image_key is not None and _image_precision() == image_key[2] and file_identity(args.video_vae) == image_key[0]:
         image_latents.put(image_key, (data["source_latent"], data["hr_reference"]))
     del data["pixels"], data["hr_image"], data["reference_pixels"]
 

@@ -1,8 +1,18 @@
 # Vidu S3 · ComfyUI 原生节点与 Windows 整合包
 
-**简体中文** · [English](README_EN.md)　｜　[下载 v0.3.1](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/tag/v0.3.1) · [模型](https://huggingface.co/t8star/Vidu-S3-Comfy) · [示例工作流](example_workflows) · [上游项目](https://github.com/shengshu-ai/Vidu-S3)
+**简体中文** · [English](README_EN.md)　｜　[下载 v0.3.2](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/tag/v0.3.2) · [模型](https://huggingface.co/t8star/Vidu-S3-Comfy) · [示例工作流](example_workflows) · [上游项目](https://github.com/shengshu-ai/Vidu-S3)
 
 用一张人像和一段语音生成数字人，或用文字和参考图编辑视频。**10 个原生节点、8 套内置工作流**，支持 Mini、Pro、动作时间轴和实时互动。ComfyUI 与 Windows 桌面版可独立运行，也可以共用模型目录。
+
+### v0.3.2 · 天文台转头示例
+
+[观看 4.5 秒实测样片](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.2/Observatory-Turn-05.mp4) · [下载工作流、首帧、音频和样片](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.2/Observatory-Turn-05.zip) · [查看 JSON](https://github.com/T8mars/Comfyui-Vidu-S3-T8/blob/v0.3.2/docs/workflows/05_observatory.json)
+
+把示例包 `input` 下的两个文件复制到 `ComfyUI/input/`，拖入 `05_observatory.json`。人物先转头看向画面左侧的纸鹤，第 2 秒开始转回正面，最后微笑。实测使用 Avatar Mini、384 档、`sage_triton` 和固定种子 `3141`。这套教学示例与内置的 05 参考图时间轴工作流分别提供。
+
+- **ComfyUI** 支持 RTX 4090（SM 8.9）的 Sage Triton 路径。已通过 SM 8.9 交叉编译，实机验证使用 RTX 5090 Laptop。读取宿主精度设置失败时跳过首帧缓存，任务可以继续。
+- **Windows 桌面版** 修复返回启动页后持续等待的问题。静态首帧可单独试听音频，成片生成后显示播放器。点击「填入一句话示例」可快速试用自然口播，撤销可恢复分段提示词。
+- **升级** 可沿用原模型。已安装桌面版的用户可在设置中检查更新。
 
 [![相同种子的列车镜头逐帧对照，点击播放完整教学](https://raw.githubusercontent.com/T8mars/Comfyui-Vidu-S3-T8/main/docs/media/speed-comparison.jpg)](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.1/Next-Frame-Class-031.mp4)
 
@@ -23,8 +33,8 @@
 
 | 入口 | 安装与启动 |
 | --- | --- |
-| [ComfyUI 原生节点](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.1/ComfyUI-ViduS3-T8-v0.3.1.zip) | 在 Manager 搜索 [Vidu S3 · T8star-Aix](https://registry.comfy.org/nodes/comfyui-vidu-s3-t8)，核对发布者 `t8star`。也可解压到 `ComfyUI/custom_nodes/`，安装依赖后重启。 |
-| [Windows 独立整合包](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.1/Vidu-S3-Portable-Setup.zip) | 解压后双击 `Install-Vidu-S3.cmd`，安装完成后运行 `ViduS3.exe`。首次安装需联网下载运行时，后续可在设置中自动下载兼容更新。[桌面说明](https://github.com/T8mars/Comfyui-Vidu-S3-T8/blob/main/desktop/README.md) |
+| [ComfyUI 原生节点](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.2/ComfyUI-ViduS3-T8-v0.3.2.zip) | 在 Manager 搜索 [Vidu S3 · T8star-Aix](https://registry.comfy.org/nodes/comfyui-vidu-s3-t8)，核对发布者 `t8star`。也可解压到 `ComfyUI/custom_nodes/`，安装依赖后重启。 |
+| [Windows 独立整合包](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.2/Vidu-S3-Portable-Setup.zip) | 解压后双击 `Install-Vidu-S3.cmd`，安装完成后运行 `ViduS3.exe`。首次安装需联网下载运行时，后续可在设置中自动下载兼容更新。[桌面说明](https://github.com/T8mars/Comfyui-Vidu-S3-T8/blob/main/desktop/README.md) |
 
 两种安装包均不含模型。需要支持 BF16 的 NVIDIA 显卡、CUDA 版 PyTorch、匹配的 Triton 和 FFmpeg。建议首次试跑用 **Mini、384 档、3 秒**。显存紧张时用 `stream` 逐层卸载，并将文本编码器设为 `cpu`。
 
@@ -40,9 +50,11 @@ python -m pip install -r custom_nodes/Comfyui-Vidu-S3-T8/requirements.txt
 
 </details>
 
-## 0.3.1 单卡加速
+## 单卡加速与实测
 
-在 ComfyUI「加载模型 → attention」或桌面版「高级设置 → 注意力」中，选 `cudnn` 使用 BF16 注意力，选 `sage_triton` 使用量化注意力和精修融合算子。两种路径适用于 SM 12.0 显卡上头维度为 128 的 BF16 注意力，其他尺寸使用 PyTorch SDPA。直接使用已有的 PyTorch 和 Triton 运行时。建议搭配 Mini、`auto` 显存策略和 `quantized` 精度。需要同种子原版画面时，沿用原注意力设置。
+在 ComfyUI「加载模型 → attention」或桌面版「高级设置 → 注意力」中选择 `sage_triton`。RTX 4090（SM 8.9）和 SM 12.0 支持该路径。建议搭配 Mini、`auto` 显存策略和 `quantized` 精度。SM 12.0 还可选择 `cudnn`，精修融合优化仅针对 SM 12.0。
+
+Sage Triton 用于符合条件的 BF16 注意力（头维度 128），其余调用回退到 PyTorch SDPA。生成报告中 `ranks[0].attention_calls.sage_triton` 大于 0 表示实际使用了 Sage。节点按后端读取精度，读取失败时跳过首帧缓存，保留宿主设置。复现旧版画面时沿用原注意力设置。
 
 **已有 v0.3.0 权重可以直接复用。** v0.3.1 更新了加载逻辑和注意力算子。首次安装数字人 Mini，按精简文本编码器清单下载约需 61.06 GiB。[四款模型的文件清单](https://huggingface.co/t8star/Vidu-S3-Comfy/tree/main/manifests/v0.3.1)
 

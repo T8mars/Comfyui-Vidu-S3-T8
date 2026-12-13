@@ -3,6 +3,7 @@ const {app, BrowserWindow, dialog, session, ipcMain, shell, Menu}=require('elect
 const {spawn}=require('node:child_process')
 const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto')
 const {createInterface}=require('node:readline')
+const {pathToFileURL}=require('node:url')
 const {Updates,confirmBoot,rollback,RELEASES}=require('./updates')
 const social=require('./social')
 const pkg=require('./package.json')
@@ -149,7 +150,8 @@ async function start(){
     }catch{}finally{checking=false}
     quitting=true;app.quit()
   })
-  await win.loadFile(path.join(__dirname,'ui','start.html'))
+  const splash=path.join(__dirname,'ui','start.html')
+  await win.loadFile(splash)
   const log=path.join(profile,'startup.log')
   if(fs.existsSync(log)&&fs.statSync(log).size>2**20)fs.renameSync(log,log+'.1')
   const out=fs.createWriteStream(log,{flags:'a'})
@@ -167,32 +169,64 @@ async function start(){
   worker.stdin.on('error',()=>{})
   const logLine=line=>out.write(new Date().toISOString()+' '+line.replaceAll(key,'[redacted]').replace(/(?:hf_|sk-)[\w.-]+|https?:\/\/\S+/g,'[redacted]')+'\n')
   createInterface({input:worker.stderr}).on('line',logLine)
+  let ready=false,restoring=false
+  const deadline=setTimeout(()=>{
+    logLine(opening?'Timed out opening workspace':'Timed out starting backend')
+    fail(Error('启动超时，请查看 '+log))
+  },60000)
+  deadline.unref()
+  // A mouse Back command used to leave the original file page spinning forever.
+  win.webContents.on('did-finish-load',()=>{
+    if(quitting||!ready||restoring||win.webContents.getURL()!==pathToFileURL(splash).href)return
+    restoring=true
+    logLine('Restoring workspace after return to splash')
+    loadWorkspace().catch(fail).finally(()=>{restoring=false})
+  })
   createInterface({input:worker.stdout}).on('line',line=>{
     if(line.startsWith('VIDU_START_ERROR=')){startupError=line.slice('VIDU_START_ERROR='.length);logLine(startupError);return}
     const match=line.match(/^VIDU_PORT=(\d+)$/)
     if(!match||opening){logLine(line);return}
     opening=true;origin='http://127.0.0.1:'+match[1]
-    openApp().catch(fail)
+    logLine('Backend announced its port')
+    openApp().then(()=>{
+      ready=true
+      clearTimeout(deadline)
+      logLine('Workspace ready')
+    }).catch(error=>{logLine(String(error));fail(error)})
   })
-  setTimeout(()=>{if(!opening)fail(Error('启动超时，请查看 '+log))},60000).unref()
+}
+async function loadWorkspace(){
+  let timer
+  try{
+    const timeout=new Promise((_,reject)=>{
+      timer=setTimeout(()=>reject(Error('本地引擎已响应，但工作区加载超时。请重启整合包。')),15000)
+    })
+    await Promise.race([win.loadURL(origin+'/open?key='+key),timeout])
+    if(win.webContents.getURL()!==origin+'/')throw Error('未能进入本地工作区，请重启整合包。')
+    // Never keep the startup file or session bootstrap URL in Back/Forward history.
+    win.webContents.navigationHistory.clear()
+  }finally{clearTimeout(timer)}
 }
 async function openApp(){
-  for(let i=0;i<150;i++){
+  for(let i=0;i<150&&!quitting;i++){
+    let status
     try{
       const r=await fetch(origin+'/api/state',{signal:AbortSignal.timeout(1200)})
-      if(r.status===401){
-        await win.loadURL(origin+'/open?key='+key)
-        if(app.isPackaged){
-          try{confirmBoot(process.resourcesPath,pkg.version)}catch{}
-          if(!process.env.VIDU_TEST_HIDDEN){
-            const check=()=>{if(updates.automatic)updates.check(true)}
-            setTimeout(check,5000).unref()
-            setInterval(check,6*60*60*1000).unref()
-          }
+      status=r.status
+      await r.body?.cancel()
+    }catch{/* The worker binds its socket before the application is ready. */}
+    if(status===401&&!quitting){
+      await loadWorkspace()
+      if(app.isPackaged){
+        try{confirmBoot(process.resourcesPath,pkg.version)}catch{}
+        if(!process.env.VIDU_TEST_HIDDEN){
+          const check=()=>{if(updates.automatic)updates.check(true)}
+          setTimeout(check,5000).unref()
+          setInterval(check,6*60*60*1000).unref()
         }
-        return
       }
-    }catch{}
+      return
+    }
     await new Promise(resolve=>setTimeout(resolve,150))
   }
   throw Error('无法连接本机创作工作区')

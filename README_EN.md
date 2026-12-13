@@ -1,8 +1,18 @@
 # Vidu S3 · Native ComfyUI nodes and Windows app
 
-[简体中文](README.md) · **English**　|　[Download v0.3.1](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/tag/v0.3.1) · [Models](https://huggingface.co/t8star/Vidu-S3-Comfy) · [Workflows](example_workflows) · [Upstream project](https://github.com/shengshu-ai/Vidu-S3)
+[简体中文](README.md) · **English**　|　[Download v0.3.2](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/tag/v0.3.2) · [Models](https://huggingface.co/t8star/Vidu-S3-Comfy) · [Workflows](example_workflows) · [Upstream project](https://github.com/shengshu-ai/Vidu-S3)
 
 Animate a portrait with speech or edit video with text and reference images. **10 native nodes and 8 bundled workflows** cover Mini, Pro, timed prompts and live sessions. ComfyUI and the Windows app run independently and can share one model directory.
+
+### v0.3.2 · Observatory head turn
+
+[Watch the 4.5-second result](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.2/Observatory-Turn-05.mp4) · [Get the workflow, portrait, audio and video](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.2/Observatory-Turn-05.zip) · [View JSON](https://github.com/T8mars/Comfyui-Vidu-S3-T8/blob/v0.3.2/docs/workflows/05_observatory.json)
+
+Copy both files from the kit’s `input` folder to `ComfyUI/input/` and load `05_observatory.json`. The presenter turns toward the paper crane on the left. At two seconds she turns back toward the camera and smiles. The sample uses Avatar Mini, the 384 preset, `sage_triton` and seed `3141`. This lesson is separate from the bundled reference timeline example 05.
+
+- **ComfyUI** adds a Sage Triton path for the RTX 4090 (SM 8.9). The kernels were cross-compiled for SM 8.9 and tested on an RTX 5090 Laptop. If the host precision settings are unavailable, generation continues without first-frame caching.
+- **Windows desktop** restores the workspace after navigating back to the startup screen. Listen to the input audio while viewing the still frame, then play the video once rendering finishes. Choose **Use a short prompt** for a one-sentence example. Undo restores the previous script.
+- **Upgrading** uses the existing weights. Desktop users can check for updates in Settings.
 
 [![Frame-matched comparison of v0.3.0 and Sage Triton. Play the lesson.](https://raw.githubusercontent.com/T8mars/Comfyui-Vidu-S3-T8/main/docs/media/speed-comparison.jpg)](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.1/Next-Frame-Class-031.mp4)
 
@@ -23,8 +33,8 @@ The four original clips were generated locally with Avatar Mini at 1376 × 768 a
 
 | Download | Setup |
 | --- | --- |
-| [Native ComfyUI nodes](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.1/ComfyUI-ViduS3-T8-v0.3.1.zip) | Search Manager for [Vidu S3 · T8star-Aix](https://registry.comfy.org/nodes/comfyui-vidu-s3-t8) by `t8star`. For manual setup, extract under `ComfyUI/custom_nodes/`, install dependencies and restart. |
-| [Standalone Windows app](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.1/Vidu-S3-Portable-Setup.zip) | Extract the ZIP, run `Install-Vidu-S3.cmd`, then launch `ViduS3.exe`. Setup downloads the runtime on first install. Settings supports automatic downloads for compatible updates. [Desktop guide in Chinese](https://github.com/T8mars/Comfyui-Vidu-S3-T8/blob/main/desktop/README.md) |
+| [Native ComfyUI nodes](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.2/ComfyUI-ViduS3-T8-v0.3.2.zip) | Search Manager for [Vidu S3 · T8star-Aix](https://registry.comfy.org/nodes/comfyui-vidu-s3-t8) by `t8star`. For manual setup, extract under `ComfyUI/custom_nodes/`, install dependencies and restart. |
+| [Standalone Windows app](https://github.com/T8mars/Comfyui-Vidu-S3-T8/releases/download/v0.3.2/Vidu-S3-Portable-Setup.zip) | Extract the ZIP, run `Install-Vidu-S3.cmd`, then launch `ViduS3.exe`. Setup downloads the runtime on first install. Settings supports automatic downloads for compatible updates. [Desktop guide in Chinese](https://github.com/T8mars/Comfyui-Vidu-S3-T8/blob/main/desktop/README.md) |
 
 Download weights separately. Use an NVIDIA GPU with BF16 support, CUDA PyTorch, compatible Triton and FFmpeg. Start with **Mini at 384 for 3 seconds**. If VRAM runs low, use `stream` placement and set the text encoder to `cpu`.
 
@@ -40,9 +50,11 @@ python -m pip install -r custom_nodes/Comfyui-Vidu-S3-T8/requirements.txt
 
 </details>
 
-## Single-GPU acceleration in 0.3.1
+## Single-GPU acceleration and benchmarks
 
-In **Load Model → attention** or the desktop app's **Advanced settings → Attention**, choose `cudnn` for BF16 attention or `sage_triton` for quantized attention and fused refiner operations. These paths target BF16 head size 128 on SM 12.0 GPUs. Other shapes use PyTorch SDPA. Both options use the installed PyTorch and Triton runtime. Start with Mini, `auto` placement and `quantized` precision. Keep the original attention setting for same-seed comparisons.
+Choose `sage_triton` in **Load Model → attention** or **Advanced settings → Attention** on desktop. This path targets the RTX 4090 (SM 8.9) and SM 12.0. Start with Mini, `auto` placement and `quantized` precision. The `cudnn` fast path and fused refiner optimizations remain specific to SM 12.0.
+
+Sage Triton handles eligible BF16 attention with head size 128. Other calls use PyTorch SDPA. Check the output JSON for a positive `ranks[0].attention_calls.sage_triton` count. If the host's backend precision settings cannot be read, the first-frame cache is skipped. Host settings remain unchanged. Keep the original attention setting for same-seed comparisons.
 
 **Existing v0.3.0 weights work with both modes.** The loader and attention kernels changed in v0.3.1. For a fresh install, Avatar Mini uses 61.06 GiB with the compact encoder download. [Per-model file lists](https://huggingface.co/t8star/Vidu-S3-Comfy/tree/main/manifests/v0.3.1)
 
